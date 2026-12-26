@@ -228,6 +228,7 @@ void server_remove(Server *s)
             break;
         }
     chanlist_drop(s, NULL);
+    dcc_forget(s);
     free(s->netid);
     free(s->name);
     free(s->rx);

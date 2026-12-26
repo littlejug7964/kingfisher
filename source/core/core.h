@@ -383,6 +383,26 @@ void    update_download(void);
 void    update_cancel(void);
 bool    update_file_ok(const uint8_t sha256[32]);
 
+// files from other people (dcc.c)
+typedef enum { DCC_IDLE, DCC_OFFERED, DCC_RUNNING } DccState;
+typedef struct
+{
+    DccState state;
+    bool    asked;              // the UI showed the offer
+    Server *srv;                // or NULL
+    char    nick[48], name[100], host[16];
+    int     port, rate;         // rate: bytes per second
+    int64_t size, got;          // size 0: not told
+} Dcc;
+extern Dcc dcc;
+void    dcc_offer(Server *s, const char *nick, char *text, int64_t time);   // text: after "DCC "
+void    dcc_answer(bool yes);
+void    dcc_cancel(void);
+void    dcc_forget(Server *s);
+void    dcc_tick(void);
+void    dcc_size(char *out, size_t size, int64_t n);
+void    dcc_clean_name(char *out, size_t size, const char *name);
+
 // buttons and stylus, one bit per key (keys.c)
 typedef struct
 {

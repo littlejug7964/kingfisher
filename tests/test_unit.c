@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../source/core/core.h"
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -519,11 +520,107 @@ static void test_keys(void)
     keys_update(&w, B, t + 460); CHECK(w.repeat == B);
 }
 
+extern bool files_ok, file_kept;
+extern int64_t files_room;
+extern char file_name[];
+extern FILE *file_out;
+static char dcc_mode;               // what the sender does
+static int dcc_acked;
+
+static void *dcc_sender(void *arg)
+{
+    int l = *(int *)arg, c = accept(l, NULL, NULL);
+    static char b[300000];
+    for (int i = 0; i < (int)sizeof(b); i++) b[i] = i * 31 + i / 256;
+    int n = dcc_mode == 'c' ? 100000 : sizeof(b);
+    for (int o = 0, r; o < n && (r = send(c, b + o, n - o, MSG_NOSIGNAL)) > 0;) o += r;
+    if (dcc_mode == 'w')            // waits for the last confirmation, as old clients do
+    {
+        uint8_t a[4]; uint32_t v = 0;
+        while (v != sizeof(b) && recv(c, a, 4, MSG_WAITALL) == 4) v = a[0] << 24 | a[1] << 16 | a[2] << 8 | a[3];
+        dcc_acked = v;
+    }
+    close(c);
+    return NULL;
+}
+
+static bool dcc_run(Server *s, char mode, int size)
+{
+    int l = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    socklen_t al = sizeof(a);
+    bind(l, (void *)&a, sizeof(a)); listen(l, 1); getsockname(l, (void *)&a, &al);
+    char t[100];
+    snprintf(t, sizeof(t), "SEND a.bin 16909060 %d %d", ntohs(a.sin_port), size);
+    dcc_offer(s, "ann", t, app_utc_ms());
+    CHECK(dcc.state == DCC_OFFERED);
+    strcpy(dcc.host, "127.0.0.1");  // offers cannot name this address
+    dcc_mode = mode; file_kept = false;
+    pthread_t th;
+    pthread_create(&th, NULL, dcc_sender, &l);
+    dcc_answer(true);
+    for (int i = 0; i < 3000 && dcc.state == DCC_RUNNING; i++) { dcc_tick(); usleep(1000); }
+    pthread_join(th, NULL);
+    close(l);
+    return dcc.state == DCC_IDLE;
+}
+
+static void test_dcc(void)
+{
+    char o[100], t[300];
+    #define NAME(in, out) dcc_clean_name(o, sizeof(o), in); EQ(o, out)
+    NAME("page 01.zip", "page 01.zip");
+    NAME("../../boot.firm", "boot.firm"); NAME("..\\..\\x.cia", "x.cia"); NAME("sdmc:/3ds/a.3dsx", "a.3dsx");
+    NAME("..", "file"); NAME("", "file"); NAME("a/", "file"); NAME(".hidden", "hidden"); NAME("a. .", "a");
+    NAME("a\tb:c*?.txt", "a_b_c__.txt"); NAME("x\xE2\x80\xAEgpj.exe", "x_gpj.exe"); NAME("caf\xE9.txt", "caf?.txt");
+    NAME("\u65e5\u672c.zip", "\u65e5\u672c.zip");
+    memset(t, 'n', 200); strcpy(t + 200, ".tar.gz"); dcc_clean_name(o, sizeof(o), t);
+    CHECK(strlen(o) == 99); EQ(o + 96, ".gz");
+
+    ServerConf conf = {.name = "n"};
+    Server *s = server_new(&conf, NULL, NULL);
+    s->state = SRV_ONLINE;
+    int64_t now = app_utc_ms();
+    #define OFFER(x) (strcpy(t, x), dcc_offer(s, "bob", t, now), dcc.state == DCC_OFFERED)
+    #define LAST (s->buf->msgs[s->buf->nmsgs - 1]->text)
+    CHECK(OFFER("SEND \"my file.zip\" 3232235777 5000 1234")); EQ(dcc.name, "my file.zip"); EQ(dcc.host, "192.168.1.1");
+    CHECK(dcc.port == 5000 && dcc.size == 1234);
+    dcc_offer(s, "eve", strcpy(t, "SEND b 3232235777 5000 1"), now); EQ(dcc.nick, "bob"); CHECK(strstr(LAST, "one file at a time") != NULL);
+    dcc_answer(false); CHECK(dcc.state == DCC_IDLE);
+    CHECK(!OFFER("SEND b 3232235777 5000 1")); CHECK(strstr(LAST, "declined") != NULL);
+    test_skip += 301000; now = app_utc_ms();
+    CHECK(OFFER("SEND b 10.0.0.7 1024")); CHECK(!dcc.size); dcc_answer(false); test_skip += 301000; now = app_utc_ms();
+    static const char *const bad[] = {
+        "SEND b 2130706433 5000 1", "SEND b 0 5000 1", "SEND b 4294967295 5000 1", "SEND b 99999999999 5000 1", "SEND b host 5000 1",
+        "SEND b 1.2.3 5000 1", "SEND b 1.2.3.400 5000 1", "SEND b 1.2.3.4x 5000 1", "SEND b fe80::1 5000 1", "SEND b 16909060 80 1",
+        "SEND b 16909060 70000 1", "SEND b 16909060 5000 -5", "SEND b 16909060 5000 99999999999", "SEND b 16909060 0 1 77",
+        "SEND b", "SEND", "", "CHAT chat 1 2", "RESUME b 5000 1"};
+    for (int i = 0; i < (int)(sizeof(bad) / sizeof(*bad)); i++) CHECK(!OFFER(bad[i]));
+    now -= 200000; CHECK(!OFFER("SEND b 16909060 5000 1")); now += 200000;      // from the backlog
+    files_room = 500; CHECK(!OFFER("SEND b 16909060 5000 501")); files_room = 1 << 30;
+    files_ok = false; CHECK(!OFFER("SEND b 16909060 5000 1")); files_ok = true;
+
+    CHECK(dcc_run(s, 'n', 300000)); CHECK(file_kept && dcc.got == 300000);
+    rewind(file_out); int wrong = 0;
+    for (int i = 0; i < 300000; i++) wrong += (char)fgetc(file_out) != (char)(i * 31 + i / 256);
+    CHECK(!wrong); CHECK(strstr(LAST, "Received a.bin from ann") != NULL);
+    CHECK(dcc_run(s, 'w', 300000)); CHECK(file_kept && dcc_acked == 300000);
+    CHECK(dcc_run(s, 'n', 0)); CHECK(file_kept && dcc.got == 300000);           // size not told
+    CHECK(dcc_run(s, 'n', 1000)); CHECK(file_kept && dcc.got == 1000);          // more than announced
+    CHECK(dcc_run(s, 'c', 300000)); CHECK(!file_kept && dcc.got == 100000); CHECK(strstr(LAST, "the sender stopped") != NULL);
+    // Nobody there, and the server goes away meanwhile
+    CHECK(OFFER("SEND b 16909060 5000 9")); strcpy(dcc.host, "127.0.0.1"); dcc.port = 1025; dcc_answer(true);
+    server_remove(s); CHECK(!dcc.srv);
+    for (int i = 0; i < 500 && dcc.state == DCC_RUNNING; i++) { dcc_tick(); usleep(1000); }
+    CHECK(dcc.state == DCC_IDLE && !file_kept);
+}
+
 int main(void)
 {
+    signal(SIGPIPE, SIG_IGN);
     app_init();
     test_parse(); test_util(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys();
+    test_http(); test_update(); test_keys(); test_dcc();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }
