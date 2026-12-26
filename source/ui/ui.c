@@ -1134,9 +1134,18 @@ static void footer_press(int i)
 #endif
     if (tab == TAB_BUFFERS)
     {
+        // The highlighted one, which need not be the open one
+        Buffer *b = nth_buffer(lists[TAB_BUFFERS].sel);
+        if (!b)
+            return;
         if (i == 3)
-            app_input(app.active, "/close");
-        else if (i == 1)
+        {
+            app_input(b, "/close");
+            dirty_bot = true;
+            return;
+        }
+        switch_buffer(b);
+        if (i == 1)
         {
             // Not connected or no network: the answer is in the conversation
             go_chat();
