@@ -17,6 +17,8 @@ uint32_t plat_ticks_ms(void) { return svcGetSystemTick() / (SYSCLOCK_ARM11 / 100
 
 static void on_apt(APT_HookType hook, void *arg)
 {
+    if (hook == APTHOOK_ONSUSPEND || hook == APTHOOK_ONEXIT)
+        ctr_wifi_hold(false);           // ctr_link_tick() takes it back
     if (hook == APTHOOK_ONRESTORE || hook == APTHOOK_ONWAKEUP)
         ui_dirty();                     // back from the HOME Menu
 }

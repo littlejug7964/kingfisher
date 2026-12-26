@@ -5,6 +5,7 @@
 extern u8 ctr_model;            // CFG_MODEL_*
 void ctr_net_init(void);
 void ctr_net_stop(void);
+void ctr_wifi_hold(bool hold);          // keeps the Wi-Fi while the lid is closed
 void ctr_link_tick(void);
 Result ctr_open_briefly(Result (*init)(void));
 void ctr_update_init(int argc, char **argv);

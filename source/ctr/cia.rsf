@@ -126,6 +126,7 @@ AccessControlInfo:
     - gsp::Lcd
     - hid:USER
     - ir:rst
+    - ndm:u           # keeps the Wi-Fi while the lid is closed
     - ps:ps
     - ptm:sysm        # full speed on New consoles
     - ptm:u

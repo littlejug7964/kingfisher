@@ -107,6 +107,9 @@ Understand and retest these before touching them:
 - **3DS services with few slots** (`open_briefly` in `source/ctr/system.c`): `gsp::Lcd` and `ps:ps` are
   opened for one call and closed again. Holding `gsp::Lcd` open can freeze the console when HOME is
   pressed, because the HOME Menu waits for it. Emulators don't show this.
+- **Closed lid on the 3DS** (`ctr_wifi_hold` in `source/ctr/system.c`): refusing sleep isn't enough, the
+  system still takes the Wi-Fi for StreetPass after a few seconds. `ndm:u` reserves it for us, and we give
+  it back before the HOME Menu shows. Emulators don't show this either.
 - **`source/ctr/cia.rsf`** lists every system service the installed version may use. When 3DS code
   starts using another one, add it there: the `.3dsx` and emulators work without it, a real console
   doesn't. Never change its `UniqueId`.

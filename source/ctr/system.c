@@ -126,6 +126,34 @@ void beep_tick(void)
 
 static bool link_up, have_ac, have_soc;
 static Result soc_result;
+static bool wifi_held;
+static Result hold_result;
+
+// With the lid closed the system wants the Wi-Fi for StreetPass, even though it
+// may not sleep. This reserves it for us. Only while we are on screen: the HOME
+// Menu needs the same service.
+void ctr_wifi_hold(bool hold)
+{
+    if (hold == wifi_held)
+        return;
+    if (!hold)
+    {
+        NDMU_UnlockState();
+        NDMU_LeaveExclusiveState();
+        ndmuExit();
+        wifi_held = false;
+        return;
+    }
+    hold_result = ctr_open_briefly(ndmuInit);
+    if (R_FAILED(hold_result))
+        return;
+    hold_result = NDMU_EnterExclusiveState(NDM_EXCLUSIVE_STATE_INFRASTRUCTURE);
+    if (R_SUCCEEDED(hold_result) && R_FAILED(hold_result = NDMU_LockState()))
+        NDMU_LeaveExclusiveState();
+    wifi_held = R_SUCCEEDED(hold_result);
+    if (!wifi_held)
+        ndmuExit();
+}
 
 void ctr_net_init(void)
 {
@@ -144,6 +172,8 @@ void ctr_link_tick(void)
         return;
     u32 st = 0;
     bool up = !have_ac || (R_SUCCEEDED(ACU_GetWifiStatus(&st)) && st != 0);
+    if (up)
+        ctr_wifi_hold(true);            // also after the HOME Menu had it
     if (up == link_up)
         return;
     link_up = up;
@@ -191,6 +221,7 @@ void ctr_net_stop(void)
         threadJoin(net_thread, 3000000000ULL);
     if (have_soc)
         socExit();
+    ctr_wifi_hold(false);
     screens_on(true);
 }
 void net_heavy_begin(void) {}
@@ -325,6 +356,10 @@ void storage_diagnose(void)
     ACU_GetWifiStatus(&st);
     app_log(MSG_INFO, "Wi-Fi: status %d, signal %d of 3, address %d.%d.%d.%d", (int)st, osGetWifiStrength(),
             (int)(ip & 255), (int)(ip >> 8 & 255), (int)(ip >> 16 & 255), (int)(ip >> 24));
+    if (wifi_held)
+        app_log(MSG_INFO, "Lid: Wi-Fi stays on while it is closed");
+    else
+        app_log(MSG_ERROR, "Lid: Wi-Fi may be lost while it is closed (%08lX)", (unsigned long)hold_result);
     app_log(MSG_INFO, "Memory: %d KB of messages, %d KB free", (int)(app.msg_bytes / 1024),
             (int)((envGetHeapSize() - mallinfo().uordblks) / 1024));
 }

@@ -58,7 +58,8 @@ the user list only appears with small text, where there is room for it.
 
 The controls are those below, plus on New consoles ZR (next unread), ZL (users) and the C-stick
 (scroll faster). The HOME button leaves. While the lid is closed the console stays awake for the
-connection, so it uses more battery than in sleep mode.
+connection, so it uses more battery than in sleep mode. StreetPass and SpotPass pause while
+Kingfisher is on screen.
 
 ## Nintendo DS and DSi
 
