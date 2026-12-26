@@ -130,6 +130,7 @@ bool     net_verify(const uint8_t *key, size_t key_len, const uint8_t hash[32], 
 int64_t  plat_now_ms(void);     // clock as set on the device, read as if UTC
 uint32_t plat_ticks_ms(void);   // monotonic
 void     plat_notify(void);     // highlight / private message arrived
+bool     plat_save(const char *name, const char *text);     // a small file next to config.toml
 
 // Installing a new version of ourselves, in this order. Only the 3DS can.
 const char *plat_update_kind(void);         // line of update.txt that fits this copy; NULL: cannot install
@@ -385,6 +386,12 @@ void    update_tick(void);
 void    update_download(void);
 void    update_cancel(void);
 bool    update_file_ok(const uint8_t sha256[32]);
+
+// private chats that stay closed until something new arrives (closed.c)
+void    closed_load(const char *text);
+void    closed_add(const Buffer *b);
+void    closed_forget(const Server *s, const char *nick);
+bool    closed_has(const Server *s, const char *nick, int64_t latest);
 
 // files from other people (dcc.c)
 typedef enum { DCC_IDLE, DCC_OFFERED, DCC_RUNNING } DccState;

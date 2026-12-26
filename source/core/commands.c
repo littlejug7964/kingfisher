@@ -144,7 +144,11 @@ void app_input(Buffer *b, const char *line)
         if (b->type == BUF_CHANNEL && b->joined && s->state == SRV_ONLINE)
             server_send(s, "PART %s", b->name);
         else if (b->type >= BUF_CHANNEL)
+        {
+            if (b->type == BUF_QUERY)
+                closed_add(b);
             buffer_close(b);
+        }
         return;
     }
     if (is(cmd, "query") || is(cmd, "q"))
@@ -154,6 +158,7 @@ void app_input(Buffer *b, const char *line)
         Buffer *q = buffer_find(s, word);
         if (!q)
         {
+            closed_forget(s, word);
             q = buffer_new(s, BUF_QUERY, word);
             if ((s->caps & CAP_READ) && s->state == SRV_ONLINE)
                 server_send(s, "MARKREAD %s", word);

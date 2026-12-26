@@ -51,6 +51,10 @@ void app_welcome(bool card)
     if (zone && app.conf.tz_auto)
         app.tz_offset_min = atoi(zone); // checked again once online
     free(zone);
+    char *closed = storage_read("closed.txt");
+    if (closed)
+        closed_load(closed);
+    free(closed);
     app_load_servers();
 }
 

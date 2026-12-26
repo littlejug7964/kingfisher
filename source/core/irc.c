@@ -1365,7 +1365,7 @@ static void handle(Server *s, char *line)
     {
         int64_t latest = iso_to_ms(ircmsg_param(&m, 2));
         b = buffer_find(s, p1);
-        if (!b && !server_is_channel(s, p1) && app_utc_ms() - latest < 7LL * 86400000)
+        if (!b && !server_is_channel(s, p1) && app_utc_ms() - latest < 7LL * 86400000 && !closed_has(s, p1, latest))
         {
             b = buffer_new(s, BUF_QUERY, p1);
             if (s->caps & CAP_READ)

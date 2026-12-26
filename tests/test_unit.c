@@ -524,6 +524,41 @@ static void test_keys(void)
     keys_update(&w, B, t + 460); CHECK(w.repeat == B);
 }
 
+extern char saved[];
+
+static void test_closed(void)
+{
+    ServerConf conf = {.name = "my bouncer"};
+    Server *s = server_new(&conf, NULL, "7"), *o = server_new(&conf, NULL, "8");
+    Buffer *b = buffer_new(s, BUF_QUERY, "Ann");
+    b->latest = 5000;
+    closed_add(b);
+    EQ(saved, "5999 Ann my bouncer/7\n");
+    CHECK(closed_has(s, "ann", 5000) && closed_has(s, "Ann", 5123));
+    CHECK(!closed_has(s, "Ann", 6000));         // wrote again since
+    CHECK(!closed_has(o, "Ann", 5000) && !closed_has(s, "Anna", 5000));
+    buffer_add(b, MSG_CHAT, 0, 9000, "", "Ann", "hi");
+    closed_add(b);
+    EQ(saved, "9999 Ann my bouncer/7\n");      // once
+    char name[20], copy[40000];
+    for (int i = 0; i < 120; i++)
+    {
+        snprintf(name, sizeof(name), "n%d", i);
+        Buffer *q = buffer_new(s, BUF_QUERY, name);
+        q->latest = 1;
+        closed_add(q);
+    }
+    CHECK(!closed_has(s, "Ann", 1) && !closed_has(s, "n19", 1) && closed_has(s, "n20", 1) && closed_has(s, "n119", 1));
+    strcpy(copy, saved);
+    closed_load("rubbish"); CHECK(!closed_has(s, "n119", 1));
+    closed_load(copy); CHECK(closed_has(s, "n20", 1) && closed_has(s, "n119", 1));
+    closed_forget(s, "nobody"); closed_forget(s, "N119"); CHECK(!closed_has(s, "n119", 1) && closed_has(s, "n118", 1));
+    CHECK(!strncmp(saved, "1000 n118 ", 10) && strlen(saved) < strlen(copy));
+    closed_load("");
+    server_remove(s);
+    server_remove(o);
+}
+
 extern bool files_ok, file_kept;
 extern int64_t files_room;
 extern char file_name[];
@@ -624,7 +659,7 @@ int main(void)
     signal(SIGPIPE, SIG_IGN);
     app_init();
     test_parse(); test_util(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

@@ -251,6 +251,23 @@ int main(int argc, char **argv)
          && chanlist.srv == srv("ergochat") && chanlist.e[0]->users >= chanlist.e[1]->users);
     app_input(app.active, "/list RETR");
     STEP("channel search", !chanlist.busy && chanlist.n == 1 && !strcmp(chanlist.e[0]->name, "#retro"));
+    if (!buf("ergochat", "alicia"))
+        app_input(srv("ergochat")->buf, "/query alicia");
+    app_input(buf("ergochat", "alicia"), "/close");
+    e = srv("ergochat");
+    server_disconnect(e, NULL);
+    pump(500);
+    server_connect(e);
+    STEP("online again", e->state == SRV_ONLINE && e->ready);
+    pump(3000);
+    STEP("a closed private chat stays closed", !buf("ergochat", "alicia"));
+    server_disconnect(e, NULL);
+    pump(500);
+    snprintf(line, sizeof(line), "PRIVMSG robin :one more thing %s", tag);
+    raw(&alice, line);
+    pump(1200);
+    server_connect(e);
+    STEP("until something new arrives", buf("ergochat", "alicia") != NULL);
     app_input(srv("soju")->buf, "/list");
     STEP("the bouncer itself has no channels", !chanlist.busy && strstr(chanlist.error, "networks"));
     app_input(k, "/close");

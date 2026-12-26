@@ -240,6 +240,8 @@ void ui_beep(void)
         beep_start();
 }
 
+bool plat_save(const char *name, const char *text) { return storage_write(name, text); }
+
 static bool led_on;
 static uint32_t led_until;              // 0: until the lid opens
 

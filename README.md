@@ -111,6 +111,9 @@ the 3DS); **Search** or `/list word` finds the small ones too.
 Networks limit how often they send their list, so a search can wait up to half a minute; an empty search
 brings the full list back at once, and a second one loads it again.
 
+Private chats: with soju, everyone you wrote with in the last week is listed at the start. One that you
+closed stays closed until something new arrives.
+
 Files (3DS): when someone sends you one with DCC, you are asked first. It is saved in
 `sd:/3ds/kingfisher/downloads`. `/dcc` shows how far it is, `/dcc cancel` stops it. The file comes directly from
 the sender, unencrypted, and the sender sees your IP address.

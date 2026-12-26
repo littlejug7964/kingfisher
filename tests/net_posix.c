@@ -72,6 +72,8 @@ uint32_t plat_ticks_ms(void)
     return t.tv_sec * 1000 + t.tv_nsec / 1000000 + test_skip;
 }
 void plat_notify(void) { notify_count++; }
+char saved[40000];             // the last file
+bool plat_save(const char *name, const char *text) { (void)name; snprintf(saved, sizeof(saved), "%s", text); return true; }
 
 const char *update_kind;        // tests set this to be a console that can install
 int update_written, update_open, update_kept;
