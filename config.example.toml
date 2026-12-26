@@ -21,6 +21,7 @@ utc_offset = "auto"             # or e.g. "+13:00" if the guess is wrong
 [notifications]
 sound = true
 open_chat = false               # also for the conversation on screen
+led = "yellow"                  # 3DS, lid closed: off, yellow, green, blue
 
 [updates]
 check = true                    # ask GitHub at start whether there is a new version

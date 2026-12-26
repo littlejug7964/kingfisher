@@ -65,6 +65,8 @@ void beep_tick(void)
     }
 }
 
+void led_show(int color) { (void)color; }
+
 bool link_text(char *out, size_t size, bool *bad)
 {
     if (wifi_state == WIFI_UP)

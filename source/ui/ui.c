@@ -158,7 +158,7 @@ static void recall(int dir)
 // Only what was toggled here goes into state.toml, so that edits to
 // config.toml keep working for everything else.
 enum { ST_THEME = 1, ST_FONT = 2, ST_SOUND = 4, ST_TIMES = 8, ST_JOINS = 16, ST_WIFI = 32, ST_WIDE = 64, ST_SIDE = 128, ST_NICKS = 256, ST_SCROLL = 512,
-       ST_OPEN = 1024 };
+       ST_OPEN = 1024, ST_LED = 2048 };
 static int changed;
 
 static size_t quote(char *o, const char *s)
@@ -198,6 +198,7 @@ static void save_state(int what)
     if (changed & ST_NICKS) n += sprintf(b + n, "nicklist = %s\n", c->nicklist ? "true" : "false");
     n += sprintf(b + n, "[notifications]\n");
     if (changed & ST_SOUND) n += sprintf(b + n, "sound = %s\n", c->sound ? "true" : "false");
+    if (changed & ST_LED) n += sprintf(b + n, "led = \"%s\"\n", led_names[c->led]);
     if (changed & ST_OPEN) n += sprintf(b + n, "open_chat = %s\n", c->notify_open ? "true" : "false");
     if ((changed & ST_WIFI) && c->wifi_ssid)
     {
@@ -224,6 +225,7 @@ void ui_init(void)
         if (strstr(t, "\nnicklist =")) changed |= ST_NICKS;
         if (strstr(t, "\nsound =")) changed |= ST_SOUND;
         if (strstr(t, "\nopen_chat =")) changed |= ST_OPEN;
+        if (strstr(t, "\nled =")) changed |= ST_LED;
         if (strstr(t, "\n[wifi]")) changed |= ST_WIFI;
         free(t);
     }
@@ -238,7 +240,24 @@ void ui_beep(void)
         beep_start();
 }
 
-void plat_notify(void) { ui_beep(); }
+static bool led_on;
+static uint32_t led_until;              // 0: until the lid opens
+
+static void light(int color, int ms)
+{
+    if (!color && !led_on)
+        return;
+    led_show(color);
+    led_on = color;
+    led_until = ms ? (plat_ticks_ms() + ms) | 1 : 0;
+}
+
+void plat_notify(void)
+{
+    ui_beep();
+    if (lid_closed && app.conf.led)     // the speakers are off then
+        light(app.conf.led, 0);
+}
 
 // ---------------------------------------------------------------- forms
 
@@ -681,7 +700,7 @@ typedef enum
     M_WIFI,
 #endif
 #ifdef __3DS__
-    M_WIDE, M_SIDE, M_NICKS,
+    M_WIDE, M_SIDE, M_NICKS, M_LED,
 #endif
     M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
     M_READALL, M_UPDATE, M_HELP, M_DIAG, M_COUNT
@@ -711,6 +730,7 @@ static void menu_label(int i, char *o, size_t n, const char **value)
             break;
         case M_SIDE: str_copy(o, n, "Buffers on top screen"); *value = c->sidebar ? "on" : "off"; break;
         case M_NICKS: str_copy(o, n, "Users on top screen"); *value = c->nicklist ? "on" : "off"; break;
+        case M_LED: str_copy(o, n, "Light on mentions when closed"); *value = led_names[c->led]; break;
 #endif
         case M_FONT: str_copy(o, n, "Text size"); *value = c->small_font ? "small" : "normal"; break;
         case M_THEME: str_copy(o, n, "Theme"); *value = c->theme; break;
@@ -777,6 +797,12 @@ static void menu_run(int i)
             break;
         case M_SIDE: c->sidebar = !c->sidebar; save_state(ST_SIDE); break;
         case M_NICKS: c->nicklist = !c->nicklist; save_state(ST_NICKS); break;
+        case M_LED:
+            if (!led_names[++c->led])
+                c->led = 0;
+            light(c->led, 4000);        // to see it
+            save_state(ST_LED);
+            break;
 #endif
         case M_FONT: c->small_font = !c->small_font; save_state(ST_FONT); break;
         case M_THEME:
@@ -1870,12 +1896,15 @@ void ui_frame(void)
         lid_closed = closed;
         app.visible = !closed;
         screens_on(!closed);
+        light(0, 0);
         if (!closed && app.active)
             app.read_due = plat_ticks_ms() + 1500;
         dirty_top = dirty_bot = true;
     }
     if (closed)
         return;
+    if (led_until && (int32_t)(plat_ticks_ms() - led_until) >= 0)
+        light(0, 0);
 
     if (held & KEY_TOUCH)
     {

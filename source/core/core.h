@@ -81,6 +81,7 @@ typedef struct
     bool  timestamps;
     bool  sound;
     bool  notify_open;          // also for the conversation on screen
+    int   led;                  // 3DS, lid closed: one of led_names
     bool  show_joins;
     bool  send_typing;
     bool  scroll_topic;
@@ -100,6 +101,7 @@ void serverconf_free(ServerConf *s);
 // Text surgery that keeps the user's comments intact. Results are malloc'd.
 char *config_remove_server(const char *text, const char *name);
 char *config_append_server(const char *text, const ServerConf *s);
+extern const char *const led_names[];               // "off" first, NULL terminated
 extern const char *const theme_keys[];              // NULL terminated
 
 // ---------------------------------------------------------------- transport

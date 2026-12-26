@@ -76,6 +76,7 @@ void input_read(Input *in);
 void screens_on(bool on);
 void beep_start(void);
 void beep_tick(void);                   // once per frame
+void led_show(int color);               // blinks in one of led_names; 0: off. Only the 3DS
 int  battery_bars(bool *charging);      // 0-4, or -1: nothing worth showing
 
 // ---------------------------------------------------------------- network link

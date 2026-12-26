@@ -17,6 +17,7 @@ void config_init(Config *c)
     c->theme = kf_strdup("ferra");
     c->timestamps = true;
     c->sound = true;
+    c->led = 1;
     c->show_joins = true;
     c->tz_auto = true;
     c->scroll_topic = true;
@@ -131,6 +132,8 @@ static int split_key(char *p, char *parts[], int max)
 
 typedef struct { char *str; int num; bool is_num, is_bool, is_str; } Val;
 
+const char *const led_names[] = {"off", "yellow", "green", "blue", NULL};
+
 static bool is(const char *a, const char *b) { return !strcmp(a, b); }
 
 static bool set_server(ServerConf *s, char **k, int n, const Val *v)
@@ -224,6 +227,12 @@ static bool set_value(Config *c, char **k, int n, const Val *v)
     {
         if (is(k[1], "sound")) { c->sound = v->num; return v->is_bool; }
         if (is(k[1], "open_chat")) { c->notify_open = v->num; return v->is_bool; }
+        if (is(k[1], "led"))
+        {
+            for (int i = 0; v->is_str && led_names[i]; i++)
+                if (is(v->str, led_names[i])) { c->led = i; return true; }
+            return false;
+        }
     }
     return false;
 }

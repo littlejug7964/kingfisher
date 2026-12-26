@@ -31,7 +31,8 @@ Nintendo DS:
   shows up only then.
 - Tells you when a new version is out, and installs it on the 3DS.
 - Receives files that people send you with DCC (3DS only).
-- Closing the lid turns the screens off but stays connected.
+- Closing the lid turns the screens off but stays connected. On the 3DS the notification light then
+  shows that someone mentioned you or wrote to you.
 - On the 3DS: the 800 pixel wide mode of the top screen, with the buffer list, the conversation
   and the user list side by side.
 

@@ -128,7 +128,7 @@ AccessControlInfo:
     - ir:rst
     - ndm:u           # keeps the Wi-Fi while the lid is closed
     - ps:ps
-    - ptm:sysm        # full speed on New consoles
+    - ptm:sysm        # full speed on New consoles, notification light
     - ptm:u
     - soc:U
     - ssl:C

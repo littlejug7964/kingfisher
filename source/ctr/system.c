@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Input, lid, beeper, Wi-Fi state, storage and the network thread of the 3DS.
+// Input, lid, beeper, light, Wi-Fi state, storage and the network thread of the 3DS.
 #include "../ui/ui.h"
 #include "../net/net.h"
 #include "ctr.h"
@@ -120,6 +120,31 @@ void beep_tick(void)
 {
     if (beep_left)
         beep_left--;
+}
+
+// ---------------------------------------------------------------- notification light
+
+// The system uses blue for SpotPass, green for StreetPass, orange for friends
+// and red for an empty battery.
+void led_show(int color)
+{
+    static const u8 rgb[][3] = {{0, 0, 0}, {0xFF, 0x90, 0}, {0, 0xFF, 0}, {0, 0, 0xFF}};
+    MCU_InfoLedPattern p = {0};
+    p.animation.ticksPerFrame = 8;      // half a second. Must not be 0
+    for (int i = 0; i < 32; i++)
+        if (i % 8 < 2)
+        {
+            p.redPattern[i] = rgb[color][0];
+            p.greenPattern[i] = rgb[color][1];
+            p.bluePattern[i] = rgb[color][2];
+        }
+    if (R_FAILED(ctr_open_briefly(ptmSysmInit)))
+        return;
+    u32 *cmd = getThreadCommandBuffer();
+    cmd[0] = IPC_MakeHeader(0x801, sizeof(p) / 4, 0);   // SetInfoLEDPattern; libctru has no name for it
+    memcpy(cmd + 1, &p, sizeof(p));
+    svcSendSyncRequest(*ptmSysmGetSessionHandle());
+    ptmSysmExit();
 }
 
 // ---------------------------------------------------------------- Wi-Fi: the system does all the work
