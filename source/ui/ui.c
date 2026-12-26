@@ -1801,7 +1801,7 @@ static void touch_up(int x, int y)
         list_pick(cur_list()->scroll + (y - TAB_H) / ROW_H);
 }
 
-static void buttons(u32 down, u32 rep, u32 held, u32 up)
+static void buttons(u32 down, u32 rep, u32 held)
 {
     if (mode == MODE_DIALOG)
     {
@@ -1824,17 +1824,23 @@ static void buttons(u32 down, u32 rep, u32 held, u32 up)
     bool list = mode == MODE_WIFI || mode == MODE_LIST || tab != TAB_CHAT;
     if (mode == MODE_NORMAL)
     {
-        // L and R act on release so that L can be combined
-        static bool l_used;
-        if (down & KEY_L) l_used = false;
+        // L acts at once, like R. If it turns out to be held for Up or Down, go back.
+        static Buffer *l_from;
+        if (down & KEY_L)
+        {
+            l_from = app.active;
+            switch_buffer(buffer_step(-1, false));
+        }
         if ((held & KEY_L) && (rep & (KEY_UP | KEY_DOWN)))
         {
-            l_used = true;
+            for (Buffer *b = sidebar_next(NULL); b; b = sidebar_next(b))
+                if (b == l_from)
+                    switch_buffer(b);
+            l_from = NULL;
             go_chat();
             recall(rep & KEY_UP ? 1 : -1);
             return;
         }
-        if ((up & KEY_L) && !l_used) switch_buffer(buffer_step(-1, false));
         if (down & KEY_R) switch_buffer(buffer_step(1, false));
         if (down & KEY_SELECT) switch_buffer(buffer_step(1, true));
 #ifdef __3DS__
@@ -1929,7 +1935,7 @@ void ui_frame(void)
     }
     Tab was_tab = tab;
     int was_mode = mode;
-    buttons(down, input.repeat, held, input.up);
+    buttons(down, input.repeat, held);
     if (tab != was_tab || (int)mode != was_mode)
         input.repeating &= ~KEY_B;      // it went back; it must not go on to erase text
 
