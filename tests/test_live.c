@@ -150,6 +150,20 @@ int main(int argc, char **argv)
     raw(&alice, line);
     STEP("mention in a background channel is unread + highlighted", buf("ergochat", "#retro")->unread >= 1 && buf("ergochat", "#retro")->highlight);
     STEP("mention notifies", notify_count > n0);
+    Buffer *was = app.active;
+    buffer_activate(buf("ergochat", "#retro"));
+    app.visible = true;
+    n0 = notify_count;
+    snprintf(line, sizeof(line), "PRIVMSG #retro :robin: quiet %s", tag);
+    raw(&alice, line);
+    STEP("a mention on screen", has(buf("ergochat", "#retro"), line + 23));
+    STEP("it stays silent", notify_count == n0);
+    app.conf.notify_open = true;
+    snprintf(line, sizeof(line), "PRIVMSG #retro :robin: loud %s", tag);
+    raw(&alice, line);
+    STEP("a mention on screen notifies if wanted", has(buf("ergochat", "#retro"), line + 23) && notify_count == n0 + 1);
+    app.conf.notify_open = false;
+    buffer_activate(was);
     STEP("time zone is learned from the server", app.tz_known && app.tz_offset_min == 780);
 
     snprintf(line, sizeof(line), "PRIVMSG robin :psst %s", tag);

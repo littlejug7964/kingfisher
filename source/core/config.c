@@ -220,7 +220,11 @@ static bool set_value(Config *c, char **k, int n, const Val *v)
         }
     }
     if (is(k[0], "updates") && is(k[1], "check")) { c->check_updates = v->num; return v->is_bool; }
-    if (is(k[0], "notifications") && is(k[1], "sound")) { c->sound = v->num; return v->is_bool; }
+    if (is(k[0], "notifications"))
+    {
+        if (is(k[1], "sound")) { c->sound = v->num; return v->is_bool; }
+        if (is(k[1], "open_chat")) { c->notify_open = v->num; return v->is_bool; }
+    }
     return false;
 }
 

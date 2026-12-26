@@ -149,10 +149,10 @@ static void test_config_options(void)
 {
     Config c;
     config_init(&c);
-    CHECK(c.scroll_topic);
-    char t[] = "[buffer]\nscroll_topic = false\n[servers.a]\nserver = \"x\"\nautoconnect = false\n";
+    CHECK(c.scroll_topic && !c.notify_open);
+    char t[] = "[buffer]\nscroll_topic = false\n[notifications]\nopen_chat = true\n[servers.a]\nserver = \"x\"\nautoconnect = false\n";
     config_parse(&c, t);
-    CHECK(!c.error[0] && !c.scroll_topic && !c.servers->autoconnect);
+    CHECK(!c.error[0] && !c.scroll_topic && c.notify_open && !c.servers->autoconnect);
     // A server that is written back must stay off
     char *out = config_append_server("", c.servers);
     Config d;

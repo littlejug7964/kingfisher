@@ -810,7 +810,7 @@ static void deliver(Server *s, const char *cmd, const char *tags, const char *ni
         b->unread++;
         b->highlight |= ping;
     }
-    if (ping && (b != app.active || !app.visible))
+    if (ping && (b != app.active || !app.visible || app.conf.notify_open))
         plat_notify();
 }
 

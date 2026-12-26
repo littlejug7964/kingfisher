@@ -157,7 +157,8 @@ static void recall(int dir)
 
 // Only what was toggled here goes into state.toml, so that edits to
 // config.toml keep working for everything else.
-enum { ST_THEME = 1, ST_FONT = 2, ST_SOUND = 4, ST_TIMES = 8, ST_JOINS = 16, ST_WIFI = 32, ST_WIDE = 64, ST_SIDE = 128, ST_NICKS = 256, ST_SCROLL = 512 };
+enum { ST_THEME = 1, ST_FONT = 2, ST_SOUND = 4, ST_TIMES = 8, ST_JOINS = 16, ST_WIFI = 32, ST_WIDE = 64, ST_SIDE = 128, ST_NICKS = 256, ST_SCROLL = 512,
+       ST_OPEN = 1024 };
 static int changed;
 
 static size_t quote(char *o, const char *s)
@@ -195,7 +196,9 @@ static void save_state(int what)
     if (changed & ST_WIDE) n += sprintf(b + n, "wide = %s\n", c->wide ? "true" : "false");
     if (changed & ST_SIDE) n += sprintf(b + n, "sidebar = %s\n", c->sidebar ? "true" : "false");
     if (changed & ST_NICKS) n += sprintf(b + n, "nicklist = %s\n", c->nicklist ? "true" : "false");
-    if (changed & ST_SOUND) n += sprintf(b + n, "[notifications]\nsound = %s\n", c->sound ? "true" : "false");
+    n += sprintf(b + n, "[notifications]\n");
+    if (changed & ST_SOUND) n += sprintf(b + n, "sound = %s\n", c->sound ? "true" : "false");
+    if (changed & ST_OPEN) n += sprintf(b + n, "open_chat = %s\n", c->notify_open ? "true" : "false");
     if ((changed & ST_WIFI) && c->wifi_ssid)
     {
         quote(q[0], c->wifi_ssid);
@@ -220,6 +223,7 @@ void ui_init(void)
         if (strstr(t, "\nsidebar =")) changed |= ST_SIDE;
         if (strstr(t, "\nnicklist =")) changed |= ST_NICKS;
         if (strstr(t, "\nsound =")) changed |= ST_SOUND;
+        if (strstr(t, "\nopen_chat =")) changed |= ST_OPEN;
         if (strstr(t, "\n[wifi]")) changed |= ST_WIFI;
         free(t);
     }
@@ -679,7 +683,7 @@ typedef enum
 #ifdef __3DS__
     M_WIDE, M_SIDE, M_NICKS,
 #endif
-    M_FONT, M_THEME, M_SOUND, M_TIMES, M_JOINS, M_SCROLL,
+    M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
     M_READALL, M_UPDATE, M_HELP, M_DIAG, M_COUNT
 } MenuItem;
 
@@ -711,6 +715,7 @@ static void menu_label(int i, char *o, size_t n, const char **value)
         case M_FONT: str_copy(o, n, "Text size"); *value = c->small_font ? "small" : "normal"; break;
         case M_THEME: str_copy(o, n, "Theme"); *value = c->theme; break;
         case M_SOUND: str_copy(o, n, "Sound on mentions"); *value = c->sound ? "on" : "off"; break;
+        case M_OPEN: str_copy(o, n, "Also in the open chat"); *value = c->notify_open ? "on" : "off"; break;
         case M_TIMES: str_copy(o, n, "Timestamps"); *value = c->timestamps ? "on" : "off"; break;
         case M_SCROLL: str_copy(o, n, "Scroll long topics"); *value = c->scroll_topic ? "on" : "off"; break;
         case M_JOINS: str_copy(o, n, "Show joins and parts"); *value = c->show_joins ? "on" : "off"; break;
@@ -785,6 +790,7 @@ static void menu_run(int i)
             break;
         }
         case M_SOUND: c->sound = !c->sound; save_state(ST_SOUND); ui_beep(); break;
+        case M_OPEN: c->notify_open = !c->notify_open; save_state(ST_OPEN); break;
         case M_TIMES: c->timestamps = !c->timestamps; save_state(ST_TIMES); break;
         case M_SCROLL: c->scroll_topic = !c->scroll_topic; save_state(ST_SCROLL); break;
         case M_JOINS: c->show_joins = !c->show_joins; save_state(ST_JOINS); break;

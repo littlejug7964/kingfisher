@@ -80,6 +80,7 @@ typedef struct
     bool  small_font;
     bool  timestamps;
     bool  sound;
+    bool  notify_open;          // also for the conversation on screen
     bool  show_joins;
     bool  send_typing;
     bool  scroll_topic;

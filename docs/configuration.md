@@ -37,7 +37,8 @@ These go before the first `[section]`.
 
 | Option | Default | |
 |---|---|---|
-| `sound` | `true` | Beep on mentions |
+| `sound` | `true` | Beep on mentions and private messages |
+| `open_chat` | `false` | Also when they arrive in the conversation you are looking at |
 
 ## `[updates]`
 
