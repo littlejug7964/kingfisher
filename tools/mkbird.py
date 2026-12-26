@@ -3,7 +3,7 @@
 """Builds the 3DS icon and HOME Menu banner from one voxel kingfisher.
 
     python3 tools/mkbird.py              writes assets/icon-3ds.png and assets/banner-3ds.bnr
-    python3 tools/mkbird.py call.wav     also changes the sound: 16 bit mono, below 3 seconds
+    python3 tools/mkbird.py call.wav     also changes the sound: 16 bits, below 3 seconds
 
 The banner is a real 3D model, lettering included, which uses the fonts of the
 program. The model's structure is taken over from the banner that is already
@@ -293,15 +293,20 @@ def sign():
 
 
 def cwav(path):
-    """The sound format of the HOME Menu."""
+    """The sound format of the HOME Menu. It plays nothing unless there are two channels."""
     with wave.open(path) as w:
-        assert w.getnchannels() == 1 and w.getsampwidth() == 2 and w.getnframes() < 3 * w.getframerate()
-        rate, count, data = w.getframerate(), w.getnframes(), w.readframes(w.getnframes())
-    out = struct.pack("<4s2H3I", b"CWAV", 0xFEFF, 0x40, 0x02010000, 0xA0 + len(data), 2)
-    out += struct.pack("<6I", 0x7000, 0x40, 0x40, 0x7001, 0x80, 0x20 + len(data)).ljust(0x2C, b"\0")
-    out += struct.pack("<4sI2B2x4I", b"INFO", 0x40, 1, 0, rate, 0, count, 0)
-    out += struct.pack("<9I", 1, 0x7100, 0xC, 0x1F00, 0x18, 0, 0xFFFFFFFF, 0, 0)
-    out += struct.pack("<4sI24x", b"DATA", 0x20 + len(data))
+        inputs, rate, count = w.getnchannels(), w.getframerate(), w.getnframes() & ~15
+        assert inputs in (1, 2) and w.getsampwidth() == 2 and count < 3 * rate
+        samples = struct.unpack(f"<{count * inputs}h", w.readframes(count))
+    sides = [struct.pack(f"<{count}h", *samples[c % inputs::inputs]) for c in range(2)]
+    data = b"".join(sides)
+    out = struct.pack("<4s2H3I", b"CWAV", 0xFEFF, 0x40, 0x02010000, 0xC0 + len(data), 2)
+    out += struct.pack("<6I", 0x7000, 0x40, 0x60, 0x7001, 0xA0, 0x20 + len(data)).ljust(0x2C, b"\0")
+    out += struct.pack("<4sI2B2x4I", b"INFO", 0x60, 1, 0, rate, 0, count, 0)
+    out += struct.pack("<5I", 2, 0x7100, 0x14, 0x7100, 0x28)
+    for c in range(2):
+        out += struct.pack("<5I", 0x1F00, 0x18 + c * len(sides[0]), 0, 0xFFFFFFFF, 0)
+    out = out.ljust(0xA0, b"\0") + struct.pack("<4sI24x", b"DATA", 0x20 + len(data))
     return out + data
 
 
