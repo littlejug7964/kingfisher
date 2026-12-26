@@ -823,6 +823,8 @@ static void on_message(Server *s, IrcMsg *m)
     int64_t t = msg_time(s, m, history);
     ircmsg_tag(m->tags, "msgid", id, sizeof(id));
     char *text = m->params[1];
+    if (chanlist_nudge_reply(s, m->nick, m->params[0], text))
+        return;
 
     if (bt && strstr(bt->type, "multiline"))
     {
@@ -1212,7 +1214,9 @@ static void on_numeric(Server *s, IrcMsg *m, int n)
         case 324: case 329: case 333: case 315: case 352: case 354: case 2: case 3: case 4:
             return;
         case 263:
-            if (strcmp(ircmsg_param(m, 1), "LIST") || !chanlist_numeric(s, n, "", "", ircmsg_param(m, 2)))
+            // Older servers leave the command out
+            if ((strcmp(ircmsg_param(m, 1), "LIST") && (m->nparams != 2 || !s->list_out))
+                || !chanlist_numeric(s, n, "", "", ircmsg_param(m, m->nparams - 1)))
                 break;
             return;
         case 321: case 322: case 323:

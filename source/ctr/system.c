@@ -41,7 +41,6 @@ static void lcd_apply(void)
 
 void input_init(void)
 {
-    hidSetRepeatParameters(20, 3);
     have_ptmu = R_SUCCEEDED(ptmuInit());
     // With the lid closed the system would sleep and drop the connection
     aptSetSleepAllowed(false);
@@ -52,10 +51,7 @@ void input_read(Input *in)
     static bool closed;
     static int frame;
     hidScanInput();
-    in->down = hidKeysDown();
     in->held = hidKeysHeld();
-    in->repeat = hidKeysDownRepeat();
-    in->up = hidKeysUp();
     if (in->held & KEY_TOUCH)
     {
         touchPosition p;

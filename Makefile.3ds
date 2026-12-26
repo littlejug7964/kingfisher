@@ -46,9 +46,7 @@ $(NAME).cia: $(BUILD)/$(NAME).elf $(BUILD)/$(NAME).smdh source/ctr/cia.rsf asset
 		-icon $(BUILD)/$(NAME).smdh -banner assets/banner-3ds.bnr \
 		-major $(word 1,$(subst ., ,$(VERSION))) -minor $(word 2,$(subst ., ,$(VERSION))) -micro $(word 3,$(subst ., ,$(VERSION)))
 
-# The banner is checked in. After changing its picture:
-#   bannertool makebanner -i assets/banner-3ds.png -a silence.wav -o assets/banner-3ds.bnr
-# (https://github.com/carstene1ns/3ds-bannertool, with half a second of silence)
+# The icon and the banner, a 3D model, are checked in. tools/mkbird.py makes both.
 
 $(BUILD)/$(NAME).smdh: assets/icon-3ds.png source/core/core.h
 	@mkdir -p $(@D)

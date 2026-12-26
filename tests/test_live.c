@@ -223,6 +223,7 @@ int main(int argc, char **argv)
     app_input(e->buf, "/whois alicia");
     STEP("raw commands answer in the active buffer", has(app.active, "alicia"));
     app_input(app.active, "/list");
+    pump(13500);                       // a small network is asked twice, with a pause
     STEP("channel list through the bouncer", chanlist.show && !chanlist.busy && chanlist.n >= 2 && !chanlist.error[0]
          && chanlist.srv == srv("ergochat") && chanlist.e[0]->users >= chanlist.e[1]->users);
     app_input(app.active, "/list RETR");

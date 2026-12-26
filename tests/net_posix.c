@@ -64,11 +64,12 @@ int64_t plat_now_ms(void)
     clock_gettime(CLOCK_REALTIME, &t);
     return t.tv_sec * 1000LL + t.tv_nsec / 1000000 + test_tz_min * 60000LL;
 }
+uint32_t test_skip;             // tests move the clock with it
 uint32_t plat_ticks_ms(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+    return t.tv_sec * 1000 + t.tv_nsec / 1000000 + test_skip;
 }
 void plat_notify(void) { notify_count++; }
 

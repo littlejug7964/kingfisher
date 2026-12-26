@@ -963,7 +963,12 @@ static void chan_title(void)
 {
     char t[100];
     const char *net = chanlist.srv ? chanlist.srv->name : "";
-    if (chanlist.busy)
+    if (chanlist.waiting)
+    {
+        int left = ((int32_t)(chanlist.at - plat_ticks_ms()) + 999) / 1000 + chanlist.nudges * 30;
+        snprintf(t, sizeof(t), left > 0 ? "%s: asking in %d s" : "%s: asking...", net, left);
+    }
+    else if (chanlist.busy)
         snprintf(t, sizeof(t), "%s: loading... %d", net, chanlist.seen);
     else if (chanlist.find[0])
         snprintf(t, sizeof(t), "%s: %d with \"%s\"", net, chanlist.n, chanlist.find);
@@ -1402,7 +1407,7 @@ static void draw_list(void)
     gfx_fill(0, TAB_H, BOT_W, BOT_H - TAB_H, theme.background);
     if (!n)
         gfx_center(font_ui, 0, BOT_H * 5 / 12, BOT_W,
-                   mode == MODE_LIST ? chanlist.busy ? "This can take a while" : "No channels found"
+                   mode == MODE_LIST ? chanlist.waiting ? "Giving the network a moment" : chanlist.busy ? "This can take a while" : "No channels found"
                    : mode == MODE_WIFI ? "Searching..." : tab == TAB_USERS && app.active && app.active->type == BUF_CHANNEL
                    ? "Loading the user list..." : "Only channels have a user list", theme.dim, 0);
     if (mode == MODE_LIST)
@@ -1620,6 +1625,7 @@ bool ui_status(Buffer *b, char *t, size_t size, Color *c)
 
 static int touch_x, touch_y, touch_y0, scroll0;
 static bool dragging, touch_live;
+static KeyState input;
 
 static void touch_down(int x, int y)
 {
@@ -1650,16 +1656,12 @@ static void touch_down(int x, int y)
 
 static void touch_held(int x, int y)
 {
-    static int hold;
     if (pressed >= 0)
     {
-        hold++;
-        if (keys[pressed].special == K_BACK && hold > 20 && hold % 3 == 0)
+        if (keys[pressed].special == K_BACK && (input.repeat & KEY_TOUCH) && key_at(x, y) == pressed)
             backspace();
         return;
     }
-    hold = 0;
-    (void)x;
     if (mode == MODE_DIALOG || mode == MODE_FORM || (mode == MODE_NORMAL && tab == TAB_CHAT))
         return;
     if (abs(y - touch_y0) > 5)
@@ -1822,7 +1824,8 @@ void ui_frame(void)
     Input in;
     beep_tick();
     input_read(&in);
-    u32 down = in.down, held = in.held, rep = in.repeat;
+    keys_update(&input, in.held, plat_ticks_ms());
+    u32 down = input.down, held = input.held;
 
     // Lid closed: dark but online, mentions still beep
     bool closed = in.closed;
@@ -1840,19 +1843,30 @@ void ui_frame(void)
 
     if (held & KEY_TOUCH)
     {
-        touch_x = in.x;
-        touch_y = in.y;
-        if (down & KEY_TOUCH)
+        // The stylus can land elsewhere faster than a release is noticed
+        bool jumped = (input.back & KEY_TOUCH) && abs(in.x - touch_x) + abs(in.y - touch_y) > 8;
+        if (((down & KEY_TOUCH) || jumped) && touch_live)
+            touch_up(touch_x, touch_y);
+        if (in.held & KEY_TOUCH)
+        {
+            touch_x = in.x;
+            touch_y = in.y;
+        }
+        if ((down & KEY_TOUCH) || jumped)
             touch_down(touch_x, touch_y);
         else if (touch_live)
             touch_held(touch_x, touch_y);
     }
-    else if ((in.up & KEY_TOUCH) && touch_live)
+    else if ((input.up & KEY_TOUCH) && touch_live)
     {
         touch_live = false;
         touch_up(touch_x, touch_y);
     }
-    buttons(down, rep, held, in.up);
+    Tab was_tab = tab;
+    int was_mode = mode;
+    buttons(down, input.repeat, held, input.up);
+    if (tab != was_tab || (int)mode != was_mode)
+        input.repeating &= ~KEY_B;      // it went back; it must not go on to erase text
 
     if (trust_request.pending && mode == MODE_NORMAL)
         trust_ask();

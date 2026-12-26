@@ -15,7 +15,7 @@ Rules for AI agents and people working on Kingfisher, an IRC client in C for the
 | `source/ctr/` | 3DS: the same, plus fonts for wide mode | Yes |
 | `arm7/` | DS ARM7 program: BlocksDS' default plus a Wi-Fi keep-awake | Yes |
 | `tests/` | Unit tests and a live test against soju, run on a PC | No |
-| `tools/`, `assets/` | Font and certificate packers, and their checked-in output | - |
+| `tools/`, `assets/` | Font and certificate packers, the 3DS icon and banner, and their checked-in output | - |
 
 - Shared code never includes `<nds.h>` or `<3ds.h>` itself. Put a console difference behind a
   function declared in `ui.h`, `net.h` or `core.h`, and implement it in `source/nds/` and

@@ -97,7 +97,7 @@ out automatically with one request to `pool.ntp.org`.
 | X | Buffer list |
 | Y | Complete the name; user list if nothing is typed |
 | Start | Menu |
-| A / B | Send / delete |
+| A / B | Send / delete (hold to keep deleting) |
 | Left / Right | Move the cursor |
 | L + Up / Down | Earlier inputs |
 | L + R + Start + Select | Back to the loader (DS; HOME on the 3DS) |
@@ -105,6 +105,8 @@ out automatically with one request to `pool.ntp.org`.
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one
 joins it. Big networks have thousands of channels, so only the busiest are shown (300 on the DS, 2000 on
 the 3DS); **Search** or `/list word` finds the small ones too.
+Networks limit how often they send their list, so a search can wait up to half a minute; an empty search
+brings the full list back at once, and a second one loads it again.
 
 Updates: **Menu > Updates**. On the 3DS it downloads and installs a newer version, both of the `.cia` and of
 the `.3dsx`, after you agree. Releases are signed, and anything else is refused. On the DS and DSi it only
@@ -189,10 +191,11 @@ See [docs/releasing.md](docs/releasing.md) for making a release that consoles ca
 | `source/nds/` | DS: Wi-Fi, drawing, top screen, input |
 | `source/ctr/` | 3DS: the same, and the fonts for the wide mode |
 | `arm7/` | BlocksDS' default ARM7 program plus a Wi-Fi keep-awake |
-| `assets/`, `tools/` | Fonts and root certificates, and the scripts that pack them |
+| `assets/`, `tools/` | Fonts, pictures and root certificates, and the scripts that make them |
 | `tests/` | Unit tests, and `test_live.c`, which drives the client against a real soju |
 
-To refresh the root certificates: `python3 tools/mkcerts.py assets/roots.bin cacert.pem` with the
+The 3DS icon and HOME Menu banner come from one voxel model: change `tools/mkbird.py` and run it
+(needs Pillow). To refresh the root certificates: `python3 tools/mkcerts.py assets/roots.bin cacert.pem` with the
 bundle from <https://curl.se/docs/caextract.html>.
 
 ## Limits
@@ -209,3 +212,6 @@ and picolibc (BSD), Mbed TLS (Apache-2.0), libctru (Zlib), the public domain X11
 of the Iosevka font (OFL 1.1, see `docs/Iosevka-LICENSE.md`; 3DS only), and Mozilla's
 root certificates (MPL-2.0). The default colours follow the Ferra theme. Not affiliated with
 Halloy, soju or Nintendo.
+
+The call in the HOME Menu banner is a common kingfisher recorded by Sebastien Wilmet, public domain (CC0):
+[xeno-canto XC761008](https://xeno-canto.org/761008).

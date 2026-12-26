@@ -163,6 +163,10 @@ static void test_config_options(void)
     config_free(&d);
 }
 
+extern uint32_t test_skip;
+static void skip(int ms) { test_skip += ms; chanlist_tick(); }
+static void sent(void) { while (chanlist.waiting) skip(1000); }
+
 static void test_chanlist(void)
 {
     ServerConf conf = {.name = "n"};
@@ -176,22 +180,25 @@ static void test_chanlist(void)
     // A small network: the shortened list is too short, so it asks again for everything
     strcpy(s->elist, "MNUCT");
     chanlist_ask(s, "");
-    CHECK(chanlist.busy && chanlist.over == 50 && s->lists_out == 1);
+    CHECK(chanlist.busy && chanlist.over == 50 && s->list_out);
     chanlist_numeric(s, 321, "Channel", "Users", "Name");
     chanlist_numeric(s, 322, "#big", "60", "x");
     chanlist_numeric(s, 323, "", "", "");
-    CHECK(chanlist.busy && !chanlist.over && s->lists_out == 1 && chanlist.n == 0);
+    CHECK(chanlist.busy && !chanlist.over && chanlist.waiting && !s->list_out && chanlist.n == 0);
+    skip(5000); CHECK(chanlist.waiting);
+    skip(8000); CHECK(!chanlist.waiting && s->list_out);
     chanlist_numeric(s, 322, "#abc", "5", "first");
     chanlist_numeric(s, 322, "#frm", "20", "second");
     chanlist_numeric(s, 322, "*", "3", "hidden");
     chanlist_numeric(other, 322, "#stray", "99", "");
     chanlist_numeric(s, 323, "", "", "");
-    CHECK(!chanlist.busy && chanlist.n == 2 && !s->lists_out);
+    CHECK(!chanlist.busy && chanlist.n == 2 && !s->list_out);
     EQ(chanlist.e[0]->name, "#frm"); EQ(chanlist.e[1]->name, "#abc");
     EQ(chanlist.e[1]->name + chanlist.e[1]->topic, "first"); CHECK(chanlist.e[0]->users == 20);
 
     // A big one without filters: only the busiest stay, in order, long topics cut between letters
     s->elist[0] = 0;
+    skip(20000);
     char topic[400] = "";
     for (int i = 0; i < 150; i++) strcat(topic, "\u00e9");
     topic[0] = 'x'; topic[1] = 'x'; memmove(topic + 1, topic + 2, strlen(topic + 2) + 1);
@@ -210,11 +217,14 @@ static void test_chanlist(void)
     strcpy(copy, cut); utf8_sanitize(copy); EQ(copy, cut); CHECK(strlen(cut) <= 120 && strlen(cut) >= 118);
 
     // A search while the previous list is still coming in: its lines do not count
+    skip(20000);
     chanlist_ask(s, "");
+    CHECK(!chanlist.waiting);
     chanlist_ask(s, "RETRO games,*");
-    CHECK(s->lists_out == 2); EQ(chanlist.find, "RETRO");
+    CHECK(chanlist.waiting && s->list_out); EQ(chanlist.find, "RETRO");
     chanlist_numeric(s, 322, "#retro-old", "1", ""); chanlist_numeric(s, 323, "", "", "");
-    CHECK(chanlist.busy && chanlist.n == 0);
+    CHECK(chanlist.busy && chanlist.n == 0 && chanlist.waiting);
+    skip(15000); CHECK(!chanlist.waiting && s->list_out);
     chanlist_numeric(s, 322, "#my-retro", "2", ""); chanlist_numeric(s, 322, "#none", "2", "");
     chanlist_numeric(s, 322, "#x", "1", "All about Retro"); chanlist_numeric(s, 322, "#bad", "", "retro");
     chanlist_numeric(s, 323, "", "", "");
@@ -222,10 +232,47 @@ static void test_chanlist(void)
 
     // Not our request, refused, connection lost, server removed
     CHECK(!chanlist_numeric(s, 322, "#raw", "1", "") && !chanlist_numeric(s, 323, "", "", ""));
+    skip(20000);
     chanlist_ask(s, ""); chanlist_numeric(s, 263, "", "", "Slow down");
-    EQ(chanlist.error, "Slow down");
-    chanlist_ask(s, ""); chanlist_drop(s, "gone");
-    CHECK(!chanlist.busy && !s->lists_out); EQ(chanlist.error, "gone");
+    EQ(chanlist.error, "Slow down"); CHECK(chanlist.busy && chanlist.waiting);
+    CHECK(chanlist_numeric(s, 323, "", "", ""));    // some send the end as well
+    sent(); CHECK(!chanlist.waiting && !chanlist.error[0]);
+    chanlist_numeric(s, 263, "", "", "Slow down"); sent();
+    chanlist_numeric(s, 263, "", "", "Slow down"); sent();
+    CHECK(!chanlist.busy); EQ(chanlist.error, "Slow down");
+    chanlist_ask(s, ""); sent(); chanlist_drop(s, "gone");
+    CHECK(!chanlist.busy && !s->list_out); EQ(chanlist.error, "gone");
+
+    // Search, then back to everything: the list from before, without asking again
+    s->elist[0] = 'U'; s->list_small = false;
+    chanlist_ask(s, ""); sent(); CHECK(chanlist.over == 50);
+    for (int i = 0; i < 60; i++)
+        snprintf(name, sizeof(name), "#v%d", i), chanlist_numeric(s, 322, name, "70", "t");
+    chanlist_numeric(s, 323, "", "", "");
+    chanlist_ask(s, "comp"); CHECK(chanlist.waiting && !s->list_out); sent();
+    chanlist_numeric(s, 322, "#comp", "7", "t"); chanlist_numeric(s, 323, "", "", "");
+    CHECK(chanlist.n == 1);
+    chanlist_ask(s, ""); CHECK(!chanlist.busy && chanlist.n == 60 && chanlist.over == 50 && !s->list_out);
+    chanlist_ask(s, ""); CHECK(chanlist.busy);      // again: a fresh one
+    sent(); chanlist_numeric(s, 323, "", "", ""); sent();
+    // A complete list is searched without the network
+    chanlist_numeric(s, 322, "#one", "7", "about x"); chanlist_numeric(s, 322, "#two", "9", "");
+    chanlist_numeric(s, 322, "#three", "9", "x"); chanlist_numeric(s, 323, "", "", "");
+    chanlist_ask(s, "x"); CHECK(!chanlist.busy && chanlist.n == 2 && !s->list_out); EQ(chanlist.e[0]->name, "#three");
+    chanlist_ask(s, "tw"); CHECK(!chanlist.busy && chanlist.n == 1);
+    chanlist_ask(s, ""); CHECK(!chanlist.busy && chanlist.n == 3);
+
+    // No answer: through a bouncer its queue gets a push before the next try
+    s->parent = other; skip(31000);
+    chanlist_ask(s, ""); CHECK(s->list_out);
+    skip(26000); CHECK(chanlist.waiting && chanlist.nudges == 2);
+    CHECK(!chanlist_nudge_reply(s, "BouncerServ", "robin", "other text"));
+    skip(0); CHECK(chanlist.nudges == 1);
+    CHECK(chanlist_nudge_reply(s, "BouncerServ", "robin", "sent command to \"n\""));
+    CHECK(chanlist_numeric(s, 323, "", "", "") && chanlist.busy);
+    skip(31000); CHECK(chanlist.nudges == 0 && chanlist.waiting);
+    skip(31000); CHECK(!chanlist.waiting && s->list_out);
+    s->parent = NULL;
     chanlist_ask(s, ""); server_remove(s);
     CHECK(!chanlist.srv && !chanlist.n && !chanlist.e);
     server_remove(other);
@@ -423,11 +470,60 @@ static void test_update(void)
     EQ(update.error, "Nothing has been released yet");
 }
 
+static void test_keys(void)
+{
+    enum { B = 2, LEFT = 32, PEN = 4096 };
+    KeyState k = {0};
+    uint32_t t = 5000;
+    // Many short taps in a row stay single
+    int n = 0;
+    for (int tap = 0; tap < 30; tap++)
+        for (int f = 0; f < 9; f++, t += 17)
+        {
+            keys_update(&k, f < 5 ? B : 0, t);
+            n += (k.repeat & B) != 0;
+        }
+    CHECK(n == 30);
+    // One frame of open contact is no second press, two are
+    int downs = 0, ups = 0, backs = 0;
+    static const uint8_t flutter[] = {1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0};
+    for (unsigned i = 0; i < sizeof(flutter); i++, t += 17)
+    {
+        keys_update(&k, flutter[i] ? PEN : 0, t);
+        downs += k.down == PEN;
+        ups += k.up == PEN;
+        backs += k.back == PEN;
+    }
+    CHECK(downs == 2); CHECK(ups == 2); CHECK(backs == 1); CHECK(!k.held);
+    // Slow frames do not swallow presses
+    keys_update(&k, B, t += 80); CHECK(k.down == B);
+    keys_update(&k, 0, t += 80);
+    keys_update(&k, B, t += 80); CHECK(k.down == B); CHECK(k.up == B); CHECK(k.held == B);
+    // Holding: nothing for a while, then slowly, then fast
+    n = 0;
+    for (int i = 0; i < 25; i++) { keys_update(&k, B, t += 17); n += k.repeat != 0; }
+    CHECK(n == 0);
+    for (int i = 0; i < 59; i++) { keys_update(&k, B, t += 17); n += k.repeat != 0; }
+    CHECK(n >= 8 && n <= 10);
+    int slow = n;
+    for (int i = 0; i < 59; i++) { keys_update(&k, B, t += 17); n += k.repeat != 0; }
+    CHECK(n - slow >= 15);
+    // Only the newest key repeats, and nothing does once it is up
+    keys_update(&k, B | LEFT, t += 17); CHECK(k.repeat == LEFT);
+    keys_update(&k, B | LEFT, t += 500); CHECK(k.repeat == LEFT);
+    keys_update(&k, B, t += 17); keys_update(&k, B, t += 500); CHECK(!k.repeat); CHECK(k.held == B);
+    // The clock wraps after 49 days
+    KeyState w = {0};
+    t = 0xFFFFFF00u;
+    keys_update(&w, B, t); keys_update(&w, B, t + 300); CHECK(!w.repeat);
+    keys_update(&w, B, t + 460); CHECK(w.repeat == B);
+}
+
 int main(void)
 {
     app_init();
     test_parse(); test_util(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update();
+    test_http(); test_update(); test_keys();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

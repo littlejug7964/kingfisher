@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 #define APP_NAME    "Kingfisher"
-#define APP_VERSION "0.6.0"
+#define APP_VERSION "0.6.1"
 
 // ---------------------------------------------------------------- utilities
 
@@ -257,7 +257,9 @@ typedef struct Server
     Buffer *buf;                // server buffer
     char    pending_join[64];   // activate when joined
     char    elist[12];          // what LIST can filter by
-    int     lists_out;          // LIST requests without their end
+    bool    list_out;           // LIST was sent and has not ended
+    bool    list_used, list_slow, list_small;   // see chanlist.c
+    uint32_t list_at, list_heard, list_quiet;
 } Server;
 
 typedef struct
@@ -321,6 +323,9 @@ typedef struct
 {
     Server *srv;                // or NULL
     bool    busy;               // still coming in; sorted once this is false
+    bool    waiting;            // busy, but the request goes out later, at:
+    uint32_t at;
+    int     tries, nudges;
     bool    show;               // /list was typed: the UI should open it
     char    find[40];           // "": everything
     int     over;               // only channels with more users were asked for
@@ -328,14 +333,14 @@ typedef struct
     int     n;                  // kept
     bool    cut;                // there were more
     ChanEntry **e;
-    char    error[96];
-    uint32_t heard;
+    char    error[96];          // while busy: why it takes longer
 } ChanList;
 extern ChanList chanlist;
 void    chanlist_ask(Server *s, const char *find);
 void    chanlist_drop(Server *s, const char *why);  // connection gone; NULL: server gone
 bool    chanlist_numeric(Server *s, int n, const char *name, const char *users, const char *topic);
 void    chanlist_tick(void);
+bool    chanlist_nudge_reply(Server *s, const char *nick, const char *target, const char *text);
 
 // downloads (http.c)
 typedef enum { HTTP_BUSY, HTTP_DONE, HTTP_FAILED } HttpState;
@@ -369,6 +374,16 @@ void    update_tick(void);
 void    update_download(void);
 void    update_cancel(void);
 bool    update_file_ok(const uint8_t sha256[32]);
+
+// buttons and stylus, one bit per key (keys.c)
+typedef struct
+{
+    uint32_t held, down, up;    // without the flutter of worn contacts
+    uint32_t repeat;            // down, and again while it stays held
+    uint32_t back;              // let go too briefly to count, still held
+    uint32_t open, open_at, repeating, repeats, next;   // private
+} KeyState;
+void    keys_update(KeyState *k, uint32_t raw, uint32_t now);  // once per frame
 
 // user input: "/command ..." or text
 void    app_input(Buffer *b, const char *line);

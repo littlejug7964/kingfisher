@@ -10,17 +10,13 @@
 
 void input_init(void)
 {
-    keysSetRepeat(20, 3);
     soundEnable();
 }
 
 void input_read(Input *in)
 {
     scanKeys();
-    in->down = keysDown();
     in->held = keysHeld();
-    in->repeat = keysDownRepeat();
-    in->up = keysUp();
     in->closed = (in->held & KEY_LID) != 0;
     if (in->held & KEY_TOUCH)
     {

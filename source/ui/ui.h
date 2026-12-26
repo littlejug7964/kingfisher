@@ -66,7 +66,7 @@ bool header_battery(void);              // asks the console; true when the heade
 
 typedef struct
 {
-    u32  down, held, repeat, up;        // KEY_* bits, KEY_TOUCH included
+    u32  held;                          // KEY_* bits, KEY_TOUCH included; ui.c does the rest
     int  x, y;                          // valid while KEY_TOUCH is held
     bool closed;                        // lid
 } Input;
