@@ -50,6 +50,13 @@ static void pump(int ms)
         usleep(2000);
     }
 }
+static bool history_busy(const Server *s)
+{
+    for (Buffer *b = sidebar_next(NULL); b; b = sidebar_next(b))
+        if (b->srv == s && (b->hist_req || (b == app.active && b->hist_want)))
+            return true;
+    return false;
+}
 static Server *srv(const char *name)
 {
     for (Server *s = app.servers; s; s = s->next)
@@ -195,6 +202,8 @@ int main(int argc, char **argv)
     STEP("gap handled: contiguous and ordered", sorted(buf("ergochat", "#kingfisher")) && count(buf("ergochat", "#kingfisher"), line) == 1);
     STEP("missed mention found by the background fetch", buf("ergochat", "#retro")->highlight && has(buf("ergochat", "#retro"), "while you were out"));
     Buffer *k = buf("ergochat", "#kingfisher");
+    for (int i = 0; i < 200 && history_busy(k->srv); i++)
+        pump(20);                       // one request per network at a time; more are ignored
     int before = k->nmsgs;
     buffer_load_older(k);
     STEP("scrolling back loads older messages", k->nmsgs >= before + 20);
