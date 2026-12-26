@@ -136,6 +136,14 @@ void        plat_update_close(bool keep);
 const char *plat_update_install(void);      // checks the file with update_file_ok(). NULL: done, else why not
 void        plat_quit(void);
 
+// Received files. Only the 3DS can.
+bool     plat_files(void);
+const char *plat_files_dir(void);
+int64_t  plat_files_room(void);                         // free bytes
+bool     plat_file_open(char *name, size_t size);       // changes the name if it is taken
+bool     plat_file_write(const char *data, int n);
+bool     plat_file_close(bool keep);                    // false: not everything was written
+
 // ---------------------------------------------------------------- model
 
 typedef enum

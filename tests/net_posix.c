@@ -81,3 +81,15 @@ bool plat_update_write(const char *data, int n) { (void)data; update_written += 
 void plat_update_close(bool keep) { update_open = 0; update_kept = keep; }
 const char *plat_update_install(void) { return NULL; }
 void plat_quit(void) {}
+
+bool files_ok = true;
+int64_t files_room = 1 << 30;
+char file_name[120];
+FILE *file_out;
+bool file_kept;
+bool plat_files(void) { return files_ok; }
+const char *plat_files_dir(void) { return "downloads"; }
+int64_t plat_files_room(void) { return files_room; }
+bool plat_file_open(char *name, size_t size) { (void)size; strcpy(file_name, name); return (file_out = tmpfile()) != NULL; }
+bool plat_file_write(const char *data, int n) { return fwrite(data, 1, n, file_out) == (size_t)n; }
+bool plat_file_close(bool keep) { file_kept = keep && file_out; return file_kept; }

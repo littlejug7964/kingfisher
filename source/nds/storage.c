@@ -143,3 +143,11 @@ bool plat_update_write(const char *data, int n) { (void)data; (void)n; return fa
 void plat_update_close(bool keep) { (void)keep; }
 const char *plat_update_install(void) { return "this console cannot do it"; }
 void plat_quit(void) {}
+
+// Too little room for connections next to the bouncer's
+bool plat_files(void) { return false; }
+const char *plat_files_dir(void) { return ""; }
+int64_t plat_files_room(void) { return 0; }
+bool plat_file_open(char *name, size_t size) { (void)name; (void)size; return false; }
+bool plat_file_write(const char *data, int n) { (void)data; (void)n; return false; }
+bool plat_file_close(bool keep) { (void)keep; return false; }
