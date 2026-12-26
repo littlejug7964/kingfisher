@@ -448,6 +448,7 @@ static void server_form(const ServerConf *c)
 static char dlg_title[64], dlg_text[300], dlg_ok[16];
 static void (*dlg_yes)(void), (*dlg_no)(void);
 static const char *dlg_cancel;          // label; NULL: no way out but waiting
+static uint32_t dlg_from;               // answers count from then on
 
 static void dialog(const char *title, const char *body, const char *ok, void (*fyes)(void), void (*fno)(void))
 {
@@ -457,13 +458,14 @@ static void dialog(const char *title, const char *body, const char *ok, void (*f
     dlg_yes = fyes;
     dlg_no = fno;
     dlg_cancel = "Cancel";
+    dlg_from = plat_ticks_ms();
     mode = MODE_DIALOG;
     dirty_bot = true;
 }
 
 static void dialog_answer(bool ok)
 {
-    if (ok ? !dlg_ok[0] : !dlg_cancel)
+    if ((ok ? !dlg_ok[0] : !dlg_cancel) || (int32_t)(plat_ticks_ms() - dlg_from) < 0)
         return;
     mode = MODE_NORMAL;
     dirty_top = dirty_bot = true;
