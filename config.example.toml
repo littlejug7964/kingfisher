@@ -1,0 +1,70 @@
+# Kingfisher configuration
+# Goes to  data/kingfisher/config.toml  on the SD card (DS)
+# or to    3ds/kingfisher/config.toml  (3DS).
+# Every option is explained in docs/configuration.md.
+# Key names follow Halloy's config.toml where the features overlap.
+
+theme = "ferra"                 # ferra, midnight, paper
+
+[buffer]
+font = "normal"                 # normal: 42 columns, small: 50 columns
+timestamps = true
+wide = true                     # 3DS: 800 pixel mode of the top screen
+sidebar = true                  # 3DS: buffer list on the top screen
+nicklist = true                 # 3DS: user list on the top screen
+show_joins = true
+scroll_topic = true             # move long topics back and forth
+highlights = ["ds", "homebrew"] # extra words that count as a mention
+send_typing = false             # tell others while you are typing
+utc_offset = "auto"             # or e.g. "+13:00" if the guess is wrong
+
+[notifications]
+sound = true
+
+[updates]
+check = true                    # ask GitHub at start whether there is a new version
+
+# DS and DSi only. Needed if the console's own Wi-Fi settings should not be used.
+# [wifi]
+# ssid = "My network"
+# password = "secret"
+
+# [colors]                      # override single colours of the theme:
+# background = "#2b292d"        # surface text dim accent highlight error
+# accent = "#ffa07a"            # border button timestamp action url
+
+# ---------------------------------------------------------------- soju
+# One entry is enough. All networks of the bouncer appear by themselves.
+[servers.bouncer]
+server = "bouncer.example.com"
+port = 6697
+nickname = "yournick"
+
+[servers.bouncer.sasl.plain]
+username = "yournick"
+password = "bouncer password"
+
+# ---------------------------------------------------------------- ZNC
+# One entry per network, logging in with user/network.
+# [servers.libera-znc]
+# server = "znc.example.com"
+# port = 6697
+# nickname = "yournick"
+# username = "yournick/libera"
+# password = "znc password"
+
+# ---------------------------------------------------------------- no bouncer
+# [servers.libera]
+# server = "irc.libera.chat"
+# nickname = "yournick"
+# channels = ["#halloy", "#libera"]
+# realname = "Your Name"
+# on_connect = ["/msg someone hello"]
+# autoconnect = true
+# chathistory = true
+# use_tls = true
+# dangerously_accept_invalid_certs = false
+#
+# [servers.libera.sasl.plain]
+# username = "account"
+# password = "secret"

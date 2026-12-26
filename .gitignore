@@ -1,0 +1,10 @@
+build/
+*.nds
+*.3dsx
+*.cia
+__pycache__/
+tests/test_unit
+tests/test_live
+config.toml
+*.pem
+dist/

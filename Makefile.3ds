@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+# Nintendo 3DS build: make -f Makefile.3ds       kingfisher.3dsx, for the Homebrew Launcher
+#                     make -f Makefile.3ds cia   kingfisher.cia, for the HOME Menu (needs makerom)
+# Needs devkitPro with the 3ds-dev group: https://devkitpro.org/wiki/Getting_Started
+
+ifeq ($(strip $(DEVKITARM)),)
+$(error DEVKITARM is not set. Install devkitPro (3ds-dev): https://devkitpro.org/wiki/Getting_Started)
+endif
+include $(DEVKITARM)/3ds_rules
+
+NAME	:= kingfisher
+VERSION	:= $(shell sed -n 's/^\#define APP_VERSION *"\(.*\)"/\1/p' source/core/core.h)
+BUILD	:= build/ctr
+MBED	:= $(BUILD)/mbedtls
+
+SRC	:= $(wildcard source/core/*.c source/ui/*.c source/net/*.c source/ctr/*.c)
+BIN	:= $(wildcard source/ctr/fonts/*.bin) assets/roots.bin
+OBJ	:= $(SRC:%.c=$(BUILD)/%.o) $(patsubst %.bin,$(BUILD)/bin/%_bin.o,$(notdir $(BIN)))
+VPATH	:= source/ctr/fonts assets
+
+ARCH	:= -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+CFLAGS	:= -std=gnu17 -g -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -mword-relocations -ffunction-sections \
+	   $(ARCH) -D__3DS__ -DMBEDTLS_USER_CONFIG_FILE='"kf_config.h"' $(EXTRA) \
+	   -I$(BUILD)/bin -I$(MBED)/include -I$(CTRULIB)/include
+LDFLAGS	:= -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections -Wl,-Map,$(BUILD)/$(NAME).map
+LIBS	:= -L$(MBED)/lib -L$(CTRULIB)/lib -lmbedtls -lmbedx509 -lmbedcrypto -lctru -lm
+
+# https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.18.4
+# Not 0.19.0: it loses the middle number of the version, so updates would look like 0.0.x
+MAKEROM	?= makerom
+
+.PHONY: all cia clean
+.SECONDARY:
+all: $(NAME).3dsx
+cia: $(NAME).cia
+
+$(NAME).3dsx: $(BUILD)/$(NAME).elf $(BUILD)/$(NAME).smdh
+	@echo "  3DSX    $@"
+	@3dsxtool $< $@ --smdh=$(BUILD)/$(NAME).smdh
+
+$(NAME).cia: $(BUILD)/$(NAME).elf $(BUILD)/$(NAME).smdh source/ctr/cia.rsf assets/banner-3ds.bnr
+	@command -v $(MAKEROM) >/dev/null || { echo "makerom not found. Get 0.18.4 from https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.18.4"; exit 1; }
+	@! $(MAKEROM) -help 2>&1 | grep -q "v0\.19\.0" || { echo "makerom 0.19.0 writes wrong version numbers. Use 0.18.4: https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.18.4"; exit 1; }
+	@echo "  CIA     $@"
+	@$(MAKEROM) -f cia -o $@ -target t -exefslogo -elf $< -rsf source/ctr/cia.rsf \
+		-icon $(BUILD)/$(NAME).smdh -banner assets/banner-3ds.bnr \
+		-major $(word 1,$(subst ., ,$(VERSION))) -minor $(word 2,$(subst ., ,$(VERSION))) -micro $(word 3,$(subst ., ,$(VERSION)))
+
+# The banner is checked in. After changing its picture:
+#   bannertool makebanner -i assets/banner-3ds.png -a silence.wav -o assets/banner-3ds.bnr
+# (https://github.com/carstene1ns/3ds-bannertool, with half a second of silence)
+
+$(BUILD)/$(NAME).smdh: assets/icon-3ds.png source/core/core.h
+	@mkdir -p $(@D)
+	@smdhtool --create "Kingfisher" "IRC client $(VERSION)" "Kingfisher" $< $@ >/dev/null
+
+$(BUILD)/$(NAME).elf: $(OBJ)
+	@echo "  LINK    $@"
+	@$(CC) $(LDFLAGS) $^ $(LIBS) -o $@
+
+$(MBED)/lib/libmbedtls.a: tools/mbedtls-3ds.sh
+	@echo "  Mbed TLS (first build only)"
+	@sh tools/mbedtls-3ds.sh $(MBED) > $(BUILD)-mbedtls.log 2>&1 || { tail -20 $(BUILD)-mbedtls.log; exit 1; }
+
+$(BUILD)/bin/%_bin.o: %.bin
+	@mkdir -p $(@D)
+	@cd $(@D) && bin2s -a 4 -H $*_bin.h $(abspath $<) > $*_bin.s
+	@$(CC) $(ARCH) -x assembler-with-cpp -c $(@D)/$*_bin.s -o $@
+
+$(BUILD)/%.o: %.c | $(MBED)/lib/libmbedtls.a $(filter $(BUILD)/bin/%,$(OBJ))
+	@echo "  CC      $<"
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+clean:
+	@rm -rf $(BUILD)/source $(BUILD)/bin $(BUILD)/$(NAME).* $(NAME).3dsx $(NAME).cia
+
+-include $(filter %.d,$(OBJ:.o=.d))

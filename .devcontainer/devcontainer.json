@@ -1,0 +1,11 @@
+{
+	"name": "Kingfisher (DS and 3DS)",
+	"build": { "dockerfile": "Dockerfile" },
+	"runArgs": ["--platform=linux/amd64"],
+	"remoteUser": "dev",
+	"customizations": {
+		"vscode": {
+			"extensions": ["ms-vscode.cpptools"]
+		}
+	}
+}

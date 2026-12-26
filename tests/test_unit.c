@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: MIT
+#include "../source/core/core.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <unistd.h>
+
+static int fails, checks;
+#define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); } } while (0)
+#define EQ(a, b) do { checks++; const char *x_ = (a), *y_ = (b); if (!x_ || strcmp(x_, y_)) { fails++; \
+    printf("FAIL %s:%d: \"%s\" != \"%s\"\n", __FILE__, __LINE__, x_ ? x_ : "(null)", y_); } } while (0)
+
+static void test_parse(void)
+{
+    IrcMsg m;
+    char v[64];
+    char a[] = "@time=2026-12-25T01:02:03.456Z;msgid=ab\\:c\\sd;+x :nick!u@h.x PRIVMSG  #chan :hello :) world ";
+    CHECK(ircmsg_parse(&m, a));
+    EQ(m.nick, "nick"); EQ(m.user, "u"); EQ(m.host, "h.x"); EQ(m.cmd, "PRIVMSG");
+    CHECK(m.nparams == 2); EQ(m.params[0], "#chan"); EQ(m.params[1], "hello :) world ");
+    CHECK(ircmsg_tag(m.tags, "msgid", v, sizeof(v))); EQ(v, "ab;c d");
+    CHECK(ircmsg_tag(m.tags, "+x", v, sizeof(v))); EQ(v, "");
+    CHECK(!ircmsg_tag(m.tags, "tim", v, sizeof(v)));
+    char b[] = ":srv.x 005 me A=1 B :are supported";
+    CHECK(ircmsg_parse(&m, b)); CHECK(m.nparams == 4); EQ(m.nick, "srv.x"); EQ(m.params[2], "B");
+    char c[] = "PING"; CHECK(ircmsg_parse(&m, c)); CHECK(m.nparams == 0);
+    char d[] = ":only"; CHECK(!ircmsg_parse(&m, d));
+    char e[] = "@a=b"; CHECK(!ircmsg_parse(&m, e));
+    char f[] = "X 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22";
+    CHECK(ircmsg_parse(&m, f)); CHECK(m.nparams == IRC_MAX_PARAMS); EQ(m.params[19], "20 21 22");
+}
+
+static void test_util(void)
+{
+    char o[64], s8[8];
+    CHECK(iso_to_ms("2026-12-25T00:05:07.250Z") == 1798157107250LL);
+    CHECK(iso_to_ms("1970-01-01T00:00:00Z") == 0);
+    CHECK(iso_to_ms("garbage") == 0);
+    ms_to_iso(1798157107250LL, o); EQ(o, "2026-12-25T00:05:07.250Z");
+    ms_to_date(1798157107250LL, o); EQ(o, "Fri 25 Dec");
+    for (int64_t t = 0; t < 4102444800000LL; t += 86400000LL * 37 + 12345678) { ms_to_iso(t, o); if (t) CHECK(iso_to_ms(o) == t); }
+    str_copy(s8, sizeof(s8), "abcdef\xC3\xA9"); EQ(s8, "abcdef");
+    base64_encode(o, (const uint8_t *)"a\0b", 3); EQ(o, "YQBi");
+    base64_encode(o, (const uint8_t *)"abcd", 4); EQ(o, "YWJjZA==");
+    emoji_to_text(o, sizeof(o), "ok \xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD \xE2\x9D\xA4\xEF\xB8\x8F!"); EQ(o, "ok :+1: <3!");
+    char bad[] = "a\xFF" "b\xC3"; utf8_sanitize(bad); EQ(bad, "a?b?");
+    char fffd[] = "\xEF\xBF\xBD" "x"; utf8_sanitize(fffd); EQ(fffd, "\xEF\xBF\xBD" "x");
+}
+
+static void test_config(void)
+{
+    static const char src[] =
+        "# hi\ntheme = \"light\"\n[wifi]\nssid = 'My \"AP\"'\npassword=\"a\\\"b\\\\c\" # x\n"
+        "[buffer]\nfont = \"small\"\nutc_offset = \"-3:30\"\nhighlights = [\"foo\", \"bar\"]\n[colors]\ntext = \"#ff8000\"\n"
+        "[servers.libera]\r\nserver = \"irc.libera.chat\"\r\nnickname = \"robin\"\r\nchannels = [\r\n  \"#halloy\", # c\r\n  \"#ds\"\r\n]\r\n"
+        "[servers.libera.sasl.plain]\nusername = \"u\"\npassword = \"p#1\"\n"
+        "[servers.\"my net\"]\nserver = \"h\"\nuse_tls = false\nsasl.plain.password = \"z\"\non_connect = [\"/msg a b\", \"/join #x\"]\n";
+    Config c;
+    config_init(&c);
+    char *t = strdup(src);
+    config_parse(&c, t);
+    EQ(c.error, ""); EQ(c.theme, "light"); EQ(c.wifi_ssid, "My \"AP\""); EQ(c.wifi_password, "a\"b\\c");
+    CHECK(c.small_font && !c.tz_auto && c.tz_minutes == -210); EQ(c.highlight_words, "foo,bar");
+    CHECK(c.colors[2] == 0x1ff8000);
+    ServerConf *s = config_server(&c, "libera", false), *n = config_server(&c, "my net", false);
+    CHECK(s && n);
+    EQ(s->host, "irc.libera.chat"); EQ(s->channels, "#halloy,#ds"); CHECK(s->port == 6697 && s->use_tls);
+    EQ(s->sasl_user, "u"); EQ(s->sasl_pass, "p#1");
+    CHECK(!n->use_tls && n->port == 6667); EQ(n->sasl_pass, "z"); EQ(n->on_connect, "/msg a b\n/join #x");
+
+    char *cut = config_remove_server(src, "libera");
+    CHECK(!strstr(cut, "libera") && !strstr(cut, "p#1") && strstr(cut, "my net") && strstr(cut, "# hi"));
+    char *add = config_append_server(cut, s), *copy = strdup(add);
+    Config d;
+    config_init(&d);
+    config_parse(&d, copy);
+    EQ(d.error, "");
+    ServerConf *r = config_server(&d, "libera", false);
+    CHECK(r != NULL);
+    EQ(r->channels, "#halloy,#ds"); EQ(r->sasl_pass, "p#1"); EQ(r->nickname, "robin");
+    CHECK(config_server(&d, "my net", false) != NULL);
+    free(cut); free(add); free(copy); free(t);
+    config_free(&c); config_free(&d);
+
+    const char *bad[] = {"[servers.x\n", "foo\n", "[wifi]\nssid = \"x\n", "[servers.x]\nport = \"a\"\n", "nope = 1\n", "a = [\"x\"", "[", "=", "\"", "[a.b.c.d.e.f.g]\nx.y.z.w=1"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++)
+    {
+        config_init(&c); t = strdup(bad[i]); config_parse(&c, t); CHECK(c.error[0]); free(t); config_free(&c);
+    }
+}
+
+static void test_buffer(void)
+{
+    ServerConf *sc = calloc(1, sizeof(*sc));
+    sc->name = strdup("t"); sc->host = strdup("x"); sc->nickname = strdup("me"); sc->chathistory = true;
+    Server *s = server_new(sc, NULL, NULL);
+    Buffer *z = buffer_new(s, BUF_CHANNEL, "#z"), *a = buffer_new(s, BUF_CHANNEL, "#A[]"), *q = buffer_new(s, BUF_QUERY, "bob");
+    CHECK(sidebar_next(NULL) == app.home && sidebar_next(app.home) == s->buf && sidebar_next(s->buf) == a
+          && sidebar_next(a) == z && sidebar_next(z) == q);
+    CHECK(buffer_find(s, "#a{}") == a);
+    buffer_add(a, MSG_CHAT, 0, 100, "", "x", "one");
+    buffer_add(a, MSG_CHAT, 0, 300, "", "x", "three");
+    CHECK(buffer_add(a, MSG_CHAT, MF_HISTORY, 200, "", "x", "two"));
+    CHECK(!buffer_add(a, MSG_CHAT, MF_HISTORY, 300, "", "x", "three"));
+    CHECK(buffer_add(a, MSG_CHAT, MF_HISTORY, 300, "", "y", "three"));
+    CHECK(a->nmsgs == 4); EQ(a->msgs[1]->text, "two");
+    for (int i = 0; i < 1000; i++) buffer_add(z, MSG_CHAT, 0, i, "", "n", "msg");
+    CHECK(z->nmsgs <= 170 && z->msgs[z->nmsgs - 1]->time == 999);
+    char big[3000]; memset(big, 'x', sizeof(big)); big[2999] = 0;
+    for (int i = 0; i < 40; i++) { char nm[16]; sprintf(nm, "#b%d", i); Buffer *b = buffer_new(s, BUF_CHANNEL, nm); for (int j = 0; j < 40; j++) buffer_add(b, MSG_CHAT, 0, j, "", "n", big); }
+    CHECK(app.msg_bytes < 8 << 20);
+    member_test:;
+    char m[4][40];
+    CHECK(app_complete(a, "x", true, m, 4) == 1); EQ(m[0], "x: ");
+    CHECK(app_complete(a, "/jo", true, m, 4) == 1); EQ(m[0], "/join");
+    CHECK(app_complete(a, "#z", false, m, 4) == 1);
+    buffer_activate(q); buffer_close(q); CHECK(app.active != q);
+    server_remove(s);
+    CHECK(sidebar_next(app.home) == NULL && !app.servers);
+    serverconf_free(sc);
+    if (0) goto member_test;
+}
+
+static void test_bounce(void)
+{
+    // 100 pixels at 50 per second with a second of rest: 1 + 2 + 1 + 2 seconds
+    CHECK(bounce(0, 100, 50, 1000) == 0 && bounce(999, 100, 50, 1000) == 0);
+    CHECK(bounce(2000, 100, 50, 1000) == 50 && bounce(3000, 100, 50, 1000) == 100);
+    CHECK(bounce(3999, 100, 50, 1000) == 100 && bounce(5000, 100, 50, 1000) == 50);
+    CHECK(bounce(6000, 100, 50, 1000) == 0);
+    CHECK(bounce(1234, 0, 50, 1000) == 0 && bounce(1234, -5, 50, 1000) == 0);
+    bool inside = true, smooth = true;
+    for (int t = 1, last = 0; t < 60000; t++)
+    {
+        int p = bounce(t, 377, 54, 2500);
+        inside &= p >= 0 && p <= 377;
+        smooth &= p - last <= 1 && last - p <= 1;
+        last = p;
+    }
+    CHECK(inside && smooth);
+    CHECK(bounce(UINT32_MAX, 2000, 54, 2500) >= 0);
+}
+
+static void test_config_options(void)
+{
+    Config c;
+    config_init(&c);
+    CHECK(c.scroll_topic);
+    char t[] = "[buffer]\nscroll_topic = false\n[servers.a]\nserver = \"x\"\nautoconnect = false\n";
+    config_parse(&c, t);
+    CHECK(!c.error[0] && !c.scroll_topic && !c.servers->autoconnect);
+    // A server that is written back must stay off
+    char *out = config_append_server("", c.servers);
+    Config d;
+    config_init(&d);
+    config_parse(&d, out);
+    CHECK(d.servers && !d.servers->autoconnect);
+    free(out);
+    config_free(&c);
+    config_free(&d);
+}
+
+static void test_chanlist(void)
+{
+    ServerConf conf = {.name = "n"};
+    Server *s = server_new(&conf, NULL, NULL), *other = server_new(&conf, NULL, NULL);
+    strcpy(s->chantypes, "#");
+    char name[40], users[12];
+    chanlist_ask(s, "");
+    CHECK(!chanlist.busy && chanlist.error[0]);
+    s->state = other->state = SRV_ONLINE;
+
+    // A small network: the shortened list is too short, so it asks again for everything
+    strcpy(s->elist, "MNUCT");
+    chanlist_ask(s, "");
+    CHECK(chanlist.busy && chanlist.over == 50 && s->lists_out == 1);
+    chanlist_numeric(s, 321, "Channel", "Users", "Name");
+    chanlist_numeric(s, 322, "#big", "60", "x");
+    chanlist_numeric(s, 323, "", "", "");
+    CHECK(chanlist.busy && !chanlist.over && s->lists_out == 1 && chanlist.n == 0);
+    chanlist_numeric(s, 322, "#abc", "5", "first");
+    chanlist_numeric(s, 322, "#frm", "20", "second");
+    chanlist_numeric(s, 322, "*", "3", "hidden");
+    chanlist_numeric(other, 322, "#stray", "99", "");
+    chanlist_numeric(s, 323, "", "", "");
+    CHECK(!chanlist.busy && chanlist.n == 2 && !s->lists_out);
+    EQ(chanlist.e[0]->name, "#frm"); EQ(chanlist.e[1]->name, "#abc");
+    EQ(chanlist.e[1]->name + chanlist.e[1]->topic, "first"); CHECK(chanlist.e[0]->users == 20);
+
+    // A big one without filters: only the busiest stay, in order, long topics cut between letters
+    s->elist[0] = 0;
+    char topic[400] = "";
+    for (int i = 0; i < 150; i++) strcat(topic, "\u00e9");
+    topic[0] = 'x'; topic[1] = 'x'; memmove(topic + 1, topic + 2, strlen(topic + 2) + 1);
+    chanlist_ask(s, "");
+    for (int i = 0; i < 5000; i++)
+    {
+        snprintf(name, sizeof(name), "#c%d", i); snprintf(users, sizeof(users), "%d", i * 7919 % 5000);
+        chanlist_numeric(s, 322, name, users, topic);
+    }
+    chanlist_numeric(s, 323, "", "", "");
+    CHECK(chanlist.n == 300 && chanlist.seen == 5000 && chanlist.cut);
+    bool order = true;
+    for (int i = 0; i < chanlist.n; i++) order &= chanlist.e[i]->users == 4999 - i;
+    CHECK(order);
+    char *cut = chanlist.e[0]->name + chanlist.e[0]->topic, copy[200];
+    strcpy(copy, cut); utf8_sanitize(copy); EQ(copy, cut); CHECK(strlen(cut) <= 120 && strlen(cut) >= 118);
+
+    // A search while the previous list is still coming in: its lines do not count
+    chanlist_ask(s, "");
+    chanlist_ask(s, "RETRO games,*");
+    CHECK(s->lists_out == 2); EQ(chanlist.find, "RETRO");
+    chanlist_numeric(s, 322, "#retro-old", "1", ""); chanlist_numeric(s, 323, "", "", "");
+    CHECK(chanlist.busy && chanlist.n == 0);
+    chanlist_numeric(s, 322, "#my-retro", "2", ""); chanlist_numeric(s, 322, "#none", "2", "");
+    chanlist_numeric(s, 322, "#x", "1", "All about Retro"); chanlist_numeric(s, 322, "#bad", "", "retro");
+    chanlist_numeric(s, 323, "", "", "");
+    CHECK(!chanlist.busy && chanlist.n == 3 && chanlist.e[2]->users == 0);
+
+    // Not our request, refused, connection lost, server removed
+    CHECK(!chanlist_numeric(s, 322, "#raw", "1", "") && !chanlist_numeric(s, 323, "", "", ""));
+    chanlist_ask(s, ""); chanlist_numeric(s, 263, "", "", "Slow down");
+    EQ(chanlist.error, "Slow down");
+    chanlist_ask(s, ""); chanlist_drop(s, "gone");
+    CHECK(!chanlist.busy && !s->lists_out); EQ(chanlist.error, "gone");
+    chanlist_ask(s, ""); server_remove(s);
+    CHECK(!chanlist.srv && !chanlist.n && !chanlist.e);
+    server_remove(other);
+}
+
+static void hash_is(const char *text, int times, const char *want)
+{
+    Sha256 s;
+    uint8_t h[32];
+    char hex[65];
+    sha256_init(&s);
+    while (times--)
+        sha256_add(&s, text, strlen(text));
+    sha256_end(&s, h);
+    for (int i = 0; i < 32; i++)
+        sprintf(hex + i * 2, "%02x", h[i]);
+    EQ(hex, want);
+}
+
+static void test_hash_version(void)
+{
+    // FIPS 180-2 examples
+    hash_is("", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    hash_is("abc", 1, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    hash_is("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 1,
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    hash_is("aaaaaaaaaa", 100000, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    CHECK(version_cmp("0.10.0", "0.9.1") > 0 && version_cmp("0.5.0", "0.5.0") == 0);
+    CHECK(version_cmp("0.5.0", "0.5.1") < 0 && version_cmp("1.0.0", "0.99.99") > 0);
+    CHECK(version_cmp("", "0.0.1") < 0 && version_cmp("0.5", "0.5.0") == 0);
+}
+
+// ---------------------------------------------------------------- a small web server on port 8123
+
+static struct { const char *path, *answer; int body; bool cut; } pages[8];
+static char big_body[70000];
+
+static void *web(void *arg)
+{
+    int l = *(int *)arg, c;
+    while ((c = accept(l, NULL, NULL)) >= 0)
+    {
+        char q[4096];
+        int n = 0, r;
+        while (n < (int)sizeof(q) - 1 && (r = read(c, q + n, sizeof(q) - 1 - n)) > 0)
+        {
+            q[n += r] = 0;
+            if (strstr(q, "\r\n\r\n"))
+                break;
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            char want[100];
+            snprintf(want, sizeof(want), "GET %s HTTP/1.1\r\n", pages[i].path ? pages[i].path : "?");
+            if (strncmp(q, want, strlen(want)))
+                continue;
+            // In small pieces, as slow networks do
+            for (const char *p = pages[i].answer; *p; p += r)
+                if ((r = write(c, p, strlen(p) < 700 ? strlen(p) : 700)) <= 0)
+                    break;
+            if (pages[i].body && write(c, big_body, pages[i].cut ? pages[i].body / 2 : pages[i].body) < 0)
+                break;
+        }
+        close(c);
+    }
+    return NULL;
+}
+
+static Sha256 sink_sum;
+static int sink_n, sink_stop;
+static bool sink(const char *d, int n) { sha256_add(&sink_sum, d, n); sink_n += n; return !sink_stop || sink_n < sink_stop; }
+
+static HttpInfo fetch(const char *url, int limit)
+{
+    Http *h = http_get(url, limit);
+    const HttpInfo *i;
+    sink_n = 0;
+    sha256_init(&sink_sum);
+    while ((i = http_poll(h, sink))->state == HTTP_BUSY)
+        usleep(500);
+    HttpInfo r = *i;
+    http_free(h);
+    return r;
+}
+
+#define AT "http://127.0.0.1:8123"
+
+static void test_http(void)
+{
+    int l = socket(AF_INET, SOCK_STREAM, 0), on = 1;
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(8123), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    setsockopt(l, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    CHECK(!bind(l, (void *)&a, sizeof(a)) && !listen(l, 5));
+    pthread_t t;
+    pthread_create(&t, NULL, web, &l);
+    for (int i = 0; i < (int)sizeof(big_body); i++)
+        big_body[i] = i * 7 + i / 251;
+
+    static char headers[9000], longloc[2500];
+    strcpy(headers, "HTTP/1.1 200 OK\r\nX-Policy: ");
+    memset(headers + strlen(headers), 'p', 7000);           // GitHub sends very long headers
+    strcat(headers, "\r\ncontent-length: 66000\r\n\r\n");
+    strcpy(longloc, "HTTP/1.1 302 Found\r\nLocation: /big?");
+    memset(longloc + strlen(longloc), 's', 1500);           // and long signed addresses
+    strcat(longloc, "\r\nContent-Length: 0\r\n\r\n");
+    static char signed_path[1600] = "/big?";
+    memset(signed_path + 5, 's', 1500);
+
+    pages[0].path = "/a"; pages[0].answer = "HTTP/1.1 302 Found\r\nlocation: " AT "/b\r\n\r\n";
+    pages[1].path = "/b"; pages[1].answer = longloc;
+    pages[2].path = "/loop"; pages[2].answer = "HTTP/1.1 302 Found\r\nLocation: /loop\r\n\r\n";
+    pages[3].path = "/cut"; pages[3].answer = "HTTP/1.1 200 OK\r\nContent-Length: 66000\r\n\r\n";
+    pages[3].body = 66000; pages[3].cut = true;
+    pages[4].path = "/odd"; pages[4].answer = "SSH-2.0-hello\r\n\r\n";
+    pages[5].path = "/nosize"; pages[5].answer = "HTTP/1.1 200 OK\r\n\r\nabc";
+    pages[6].path = "/file"; pages[6].answer = headers; pages[6].body = 66000;
+    pages[7].path = "/huge"; pages[7].answer = "HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999\r\n\r\n";
+
+    HttpInfo r = fetch(AT "/file", 100000);
+    uint8_t got[32], want[32];
+    Sha256 s;
+    sha256_end(&sink_sum, got); sha256_init(&s); sha256_add(&s, big_body, 66000); sha256_end(&s, want);
+    CHECK(r.state == HTTP_DONE && r.size == 66000 && sink_n == 66000 && !memcmp(got, want, 32));
+    r = fetch(AT "/file", 65999); CHECK(r.state == HTTP_FAILED && sink_n == 0); EQ(r.error, "The file is too large");
+    r = fetch(AT "/huge", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The file is too large");
+    sink_stop = 5000; r = fetch(AT "/file", 100000); sink_stop = 0;
+    CHECK(r.state == HTTP_FAILED); EQ(r.error, "The file could not be saved");
+    r = fetch(AT "/cut", 100000); CHECK(r.state == HTTP_FAILED && sink_n == 33000); EQ(r.error, "The connection was lost");
+    r = fetch(AT "/loop", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The server sent us in circles");
+    r = fetch(AT "/odd", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "That is not a web server");
+    r = fetch(AT "/nosize", 100000); CHECK(r.state == HTTP_FAILED);
+    // Two redirects, the second to a long relative address, which this server does not have
+    r = fetch(AT "/a", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The connection was lost");
+    pages[2].path = signed_path; pages[2].answer = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc";
+    r = fetch("ftp://x/", 9); CHECK(r.state == HTTP_FAILED); EQ(r.error, "Bad address");
+    r = fetch("https://x:99999/", 9); CHECK(r.state == HTTP_FAILED);
+    r = fetch("http://127.0.0.1", 9); CHECK(r.state == HTTP_FAILED);
+}
+
+static UpdateState look(const char *answer)
+{
+    static char full[3000];
+    snprintf(full, sizeof(full), "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", (int)strlen(answer), answer);
+    pages[0].path = "/update.txt"; pages[0].answer = full;
+    update_check(true);
+    while (update.state == UP_CHECKING)
+        update_tick(), usleep(500);
+    return update.state;
+}
+
+static void test_update(void)
+{
+    char t[3000];
+    CHECK(look("kingfisher-update 1\nversion 999.1.0\nnotes Gr\xc3\xb6\xc3\x9f" "er \x03" "4and\xff better\ncia 1 00\n") == UP_AVAILABLE);
+    EQ(update.version, "999.1.0"); EQ(update.notes, "Gr\xc3\xb6\xc3\x9f" "er  4and? better"); CHECK(update.asked);
+    snprintf(t, sizeof(t), "kingfisher-update 1\nversion %s\n", APP_VERSION); CHECK(look(t) == UP_CURRENT);
+    CHECK(look("kingfisher-update 1\nversion 0.0.9\n") == UP_CURRENT);
+    CHECK(look("kingfisher-update 1\nversion 9%s%n\n") == UP_FAILED);
+    CHECK(look("kingfisher-update 1\n") == UP_FAILED && look("") == UP_FAILED && look("<html>") == UP_FAILED);
+    memset(t, 'x', 2900); t[2900] = 0; CHECK(look(t) == UP_FAILED);
+
+    // A console that can install
+    extern const char *update_kind;
+    extern int verify_answer, update_written, update_open, update_kept;
+    uint8_t h[32];
+    char hex[65], good[400];
+    Sha256 s;
+    update_kind = "cia";
+    sha256_init(&s); sha256_add(&s, big_body, 66000); sha256_end(&s, h);
+    for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", h[i]);
+    snprintf(good, sizeof(good), "kingfisher-update 1\nversion 999.0.0\ncia 66000 %s\nsig 3045aabb\n", hex);
+    verify_answer = 0; CHECK(look(good) == UP_FAILED); CHECK(!strstr(update.error, "made no sense"));
+    verify_answer = 1; CHECK(look(good) == UP_AVAILABLE && update.can_install && update.size == 66000);
+    CHECK(look("kingfisher-update 1\nversion 999.0.0\n") == UP_FAILED);                     // no signature
+    snprintf(t, sizeof(t), "kingfisher-update 1\nversion 999.0.0\nsig 3045\ncia 66000 %s\n", hex);
+    CHECK(look(t) == UP_AVAILABLE && !update.can_install);                                  // smuggled in below it
+    CHECK(look("kingfisher-update 1\nversion 999.0.0\ncia 66000 abcd\nsig 3045\n") == UP_AVAILABLE && !update.can_install);
+    CHECK(look("kingfisher-update 1\nversion 999.0.0\ncia -5 00\nsig 3045\n") == UP_AVAILABLE && !update.can_install);
+    update_download(); CHECK(update.state == UP_AVAILABLE);
+
+    pages[1].path = "/kingfisher.cia"; pages[1].answer = "HTTP/1.1 200 OK\r\nContent-Length: 66000\r\n\r\n"; pages[1].body = 66000;
+#define LOAD() do { look(good); update_download(); while (update.state == UP_LOADING) update_tick(), usleep(500); } while (0)
+    LOAD(); CHECK(update.state == UP_LOADED && update_written == 66000 && update_kept && update_file_ok(h));
+    update.state = UP_IDLE; big_body[100] ^= 1; LOAD(); big_body[100] ^= 1;
+    CHECK(update.state == UP_FAILED && !update_kept && !update_open); EQ(update.error, "The downloaded file is damaged");
+    pages[1].cut = true; LOAD(); CHECK(update.state == UP_FAILED && !update_kept && !update_open); pages[1].cut = false;
+    pages[1].answer = "HTTP/1.1 200 OK\r\nContent-Length: 65000\r\n\r\n"; pages[1].body = 65000; LOAD();
+    CHECK(update.state == UP_FAILED && !update_kept);
+    look(good); update_download(); update_check(false); CHECK(update.state == UP_LOADING && update_open);
+    update_cancel(); CHECK(update.state == UP_AVAILABLE && !update_open && !update_kept);
+    update_kind = NULL; CHECK(look(good) == UP_AVAILABLE && !update.can_install);
+
+    pages[0].answer = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"; update_check(true);
+    while (update.state == UP_CHECKING) update_tick(), usleep(500);
+    EQ(update.error, "Nothing has been released yet");
+}
+
+int main(void)
+{
+    app_init();
+    test_parse(); test_util(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
+    test_http(); test_update();
+    printf("%d checks, %d failures\n", checks, fails);
+    return fails != 0;
+}

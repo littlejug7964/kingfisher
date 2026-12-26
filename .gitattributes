@@ -1,0 +1,6 @@
+# Makefiles and scripts with Windows line endings do not work in the dev container
+* text=auto eol=lf
+*.bin binary
+*.bnr binary
+*.bmp binary
+*.png binary
