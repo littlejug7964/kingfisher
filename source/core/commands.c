@@ -77,6 +77,7 @@ static const char help[] =
     "/nick name, /away reason, /back\n"
     "/topic text, /names, /whois nick\n"
     "/list, /list word: browse the channels\n"
+    "/dcc: the file being received, /dcc cancel\n"
     "/kick /invite /mode as on any client\n"
     "/connect, /disconnect, /clear\n"
     "/bouncer command: talk to BouncerServ\n"
@@ -214,6 +215,22 @@ void app_input(Buffer *b, const char *line)
     {
         const char *c = chan ? word : here, *t = chan ? rest : args;
         server_send(s, *t ? "TOPIC %s :%s" : "TOPIC %s", c, t);
+    }
+    else if (is(cmd, "dcc"))
+    {
+        char t[200], got[24], size[24];
+        dcc_size(got, sizeof(got), dcc.got);
+        dcc_size(size, sizeof(size), dcc.size);
+        if (dcc.state != DCC_RUNNING)
+            str_copy(t, sizeof(t), "No file is being received. When someone sends you one, you will be asked");
+        else if (is(word, "cancel"))
+        {
+            dcc_cancel();
+            return;
+        }
+        else
+            snprintf(t, sizeof(t), "Receiving %s from %s: %s of %s", dcc.name, dcc.nick, dcc.got ? got : "0 KB", size);
+        tell(b, MSG_INFO, t);
     }
     else if (is(cmd, "list"))
     {

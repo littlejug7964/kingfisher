@@ -506,6 +506,23 @@ static void trust_ask(void)
     dialog("Unknown certificate", t, "Trust it", trust_yes, trust_no);
 }
 
+// ---------------------------------------------------------------- files
+
+static void file_yes(void) { dcc_answer(true); }
+static void file_no(void) { dcc_answer(false); }
+
+static void file_ask(void)
+{
+    char t[300], size[24];
+    dcc_size(size, sizeof(size), dcc.size);
+    dcc.asked = true;
+    snprintf(t, sizeof(t), "%.30s wants to send you a file (%s):\n\n%s\n\nIt comes directly from %s, without encryption, and "
+             "the sender sees your address. Only accept files you expect.", dcc.nick, size, dcc.name, dcc.host);
+    dialog("Receive a file?", t, "Receive", file_yes, file_no);
+    dlg_cancel = "Decline";
+    dlg_from += 1000;                   // it comes unasked: the user may be busy typing
+}
+
 // ---------------------------------------------------------------- updates
 
 static bool updating;
@@ -1608,6 +1625,17 @@ bool ui_status(Buffer *b, char *t, size_t size, Color *c)
                      : n == NET_SECURING ? "Setting up encryption, takes a moment" : n == NET_CONNECTING ? "Connecting" : "Logging in");
         *c = theme.highlight;
     }
+    else if (dcc.state == DCC_RUNNING)
+    {
+        char of[24];
+        dcc_size(of, sizeof(of), dcc.size ? dcc.size : dcc.got);
+        *c = theme.accent;
+        if (dcc.size)
+            snprintf(t, size, "%.18s: %d%% of %s, %d KB/s", dcc.name, (int)(dcc.got * 100 / dcc.size), of, dcc.rate / 1024);
+        else
+            snprintf(t, size, "%.18s: %s, %d KB/s", dcc.name, dcc.got ? of : "0 KB", dcc.rate / 1024);
+        utf8_sanitize(t);
+    }
     else if (b && b->hist_req)
         str_copy(t, size, "Loading history");
     else if (b && b->typing[0][0] + b->typing[1][0] + b->typing[2][0])
@@ -1872,6 +1900,8 @@ void ui_frame(void)
 
     if (trust_request.pending && mode == MODE_NORMAL)
         trust_ask();
+    if (dcc.state == DCC_OFFERED && !dcc.asked && mode == MODE_NORMAL)
+        file_ask();
     update_frame();
     if (update.asked && update.state != UP_CHECKING && mode == MODE_NORMAL)
         update_answer();

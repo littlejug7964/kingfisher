@@ -30,6 +30,7 @@ Nintendo DS:
 - Battery level next to the clock on the DSi and 3DS. The original DS only knows "low", so there it
   shows up only then.
 - Tells you when a new version is out, and installs it on the 3DS.
+- Receives files that people send you with DCC (3DS only).
 - Closing the lid turns the screens off but stays connected.
 - On the 3DS: the 800 pixel wide mode of the top screen, with the buffer list, the conversation
   and the user list side by side.
@@ -107,6 +108,10 @@ joins it. Big networks have thousands of channels, so only the busiest are shown
 the 3DS); **Search** or `/list word` finds the small ones too.
 Networks limit how often they send their list, so a search can wait up to half a minute; an empty search
 brings the full list back at once, and a second one loads it again.
+
+Files (3DS): when someone sends you one with DCC, you are asked first. It is saved in
+`sd:/3ds/kingfisher/downloads`. `/dcc` shows how far it is, `/dcc cancel` stops it. The file comes directly from
+the sender, unencrypted, and the sender sees your IP address.
 
 Updates: **Menu > Updates**. On the 3DS it downloads and installs a newer version, both of the `.cia` and of
 the `.3dsx`, after you agree. Releases are signed, and anything else is refused. On the DS and DSi it only
@@ -204,6 +209,7 @@ bundle from <https://curl.se/docs/caextract.html>.
   that stay listed; `/disconnect` one and `/connect` another.
 - No Chinese, Japanese, Korean, Arabic or Hebrew glyphs; common emoji become `:shortcodes:`.
 - The touch keyboard types ASCII only.
+- DCC: receiving only, one file at a time, no resuming, and no passive (reverse) offers.
 
 ## Licence
 

@@ -313,7 +313,7 @@ static bool add_match(char out[][40], int *n, int max, const char *word, const c
 int app_complete(Buffer *b, const char *word, bool line_start, char out[][40], int max)
 {
     static const char *const cmds[] = {
-        "/join", "/msg", "/me", "/part", "/query", "/nick", "/topic", "/list", "/names", "/whois", "/away",
+        "/join", "/msg", "/me", "/part", "/query", "/nick", "/topic", "/list", "/names", "/whois", "/dcc", "/away",
         "/back", "/kick", "/invite", "/mode", "/notice", "/close", "/clear", "/connect",
         "/disconnect", "/bouncer", "/raw", "/help", NULL
     };

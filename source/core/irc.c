@@ -735,6 +735,8 @@ static void deliver(Server *s, const char *cmd, const char *tags, const char *ni
         {
             if (!notice && !history && !own && str_ieq(p, "VERSION"))
                 server_send(s, "NOTICE %s :\x01VERSION " APP_NAME " " APP_VERSION " (" DEVICE ")\x01", nick);
+            else if (!notice && !history && !own && !chan && str_ieqn(p, "DCC ", 4))
+                dcc_offer(s, nick, p + 4, t);
             else if (notice && !own)
                 note(s, MSG_INFO, "CTCP reply from %s: %s", nick, p);
             return;
@@ -1743,6 +1745,7 @@ void app_tick(void)
 
     chanlist_tick();
     update_tick();
+    dcc_tick();
     Buffer *b = app.active;
     if (!b)
         return;
