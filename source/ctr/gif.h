@@ -18,4 +18,5 @@ Gif *gif_open(const uint8_t *data, size_t n);
 int  gif_next(Gif *g);
 void gif_rewind(Gif *g);
 const uint8_t *gif_rgb(const Gif *g);   // 3 bytes per pixel, in the size of the whole picture
+const uint8_t *gif_alpha(const Gif *g); // 1 byte per pixel: 255, or 0 where one sees through and the colour is black
 void gif_close(Gif *g);

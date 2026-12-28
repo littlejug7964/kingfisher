@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BEHIND      0x90                // grey where it is transparent, as for PNGs
 #define MAX_CODES   4096
 #define FRAME_DOTS  GIF_DOTS            // a frame can be larger than the picture
 
@@ -12,7 +11,8 @@ struct Gif
     const uint8_t *data;
     size_t n, at, first;
     int w, h;
-    uint8_t *rgb, *kept;                // kept: what the current frame covered, if it wants that back
+    uint8_t *rgb, *alpha;               // alpha: in the same block, behind the colours
+    uint8_t *kept;                      // what the current frame covered, if it wants that back
     uint8_t global[768];
     int  undo, ux, uy, uw, uh;          // what becomes of the current frame: 2 clear, 3 put back
 
@@ -66,7 +66,7 @@ void gif_rewind(Gif *g)
 {
     g->at = g->first;
     g->undo = 0;
-    memset(g->rgb, BEHIND, (size_t)g->w * g->h * 3);
+    memset(g->rgb, 0, (size_t)g->w * g->h * 4);
 }
 
 Gif *gif_open(const uint8_t *data, size_t n)
@@ -81,12 +81,13 @@ Gif *gif_open(const uint8_t *data, size_t n)
     g->n = n;
     g->w = w;
     g->h = h;
-    g->rgb = malloc((size_t)w * h * 3);
+    g->rgb = malloc((size_t)w * h * 4);
     if (!g->rgb)
     {
         gif_close(g);
         return NULL;
     }
+    g->alpha = g->rgb + (size_t)w * h * 3;
     g->at = 13;
     palette(g, g->global, data[10]);
     g->first = g->at;
@@ -104,6 +105,7 @@ void gif_close(Gif *g)
 }
 
 const uint8_t *gif_rgb(const Gif *g) { return g->rgb; }
+const uint8_t *gif_alpha(const Gif *g) { return g->alpha; }
 
 // A code of size bits, or -1 at the end
 static int code(Gif *g, int size)
@@ -140,7 +142,11 @@ static bool dot(Gif *g, Frame *f, int c)
 {
     int x = f->x + f->i, y = f->y + f->row;
     if (c != f->clear && x < g->w && y < g->h)
-        memcpy(g->rgb + ((size_t)y * g->w + x) * 3, f->colours + c * 3, 3);
+    {
+        size_t at = (size_t)y * g->w + x;
+        memcpy(g->rgb + at * 3, f->colours + c * 3, 3);
+        g->alpha[at] = 255;
+    }
     if (++f->i < f->w)
         return true;
     f->i = 0;
@@ -198,11 +204,18 @@ static void undo(Gif *g)
 {
     for (int y = g->uy; g->undo && y < g->uy + g->uh; y++)
     {
-        size_t at = ((size_t)y * g->w + g->ux) * 3;
+        size_t at = (size_t)y * g->w + g->ux, a = (size_t)g->w * g->h * 3 + at;
+        at *= 3;
         if (g->undo == 2)
-            memset(g->rgb + at, BEHIND, g->uw * 3);
+        {
+            memset(g->rgb + at, 0, g->uw * 3);
+            memset(g->rgb + a, 0, g->uw);
+        }
         else
+        {
             memcpy(g->rgb + at, g->kept + at, g->uw * 3);
+            memcpy(g->rgb + a, g->kept + a, g->uw);
+        }
     }
     g->undo = 0;
 }
@@ -251,7 +264,7 @@ int gif_next(Gif *g)
         g->undo = then == 2 || then == 3 ? then : 0;
         if (then == 3)
         {
-            size_t all = (size_t)g->w * g->h * 3;
+            size_t all = (size_t)g->w * g->h * 4;
             if (!g->kept)
                 g->kept = malloc(all);
             if (g->kept)

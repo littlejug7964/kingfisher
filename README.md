@@ -114,8 +114,8 @@ change to another buffer, so you can send it there.
 
 Pictures (3DS): press Y on a link and it opens on the top screen. It has to lead straight to a JPEG, PNG or GIF, not
 to a web page. A or L / R zoom, the D-pad, Circle Pad or stylus move it, B closes it. GIFs play up to about 640 x 480;
-of larger ones you see the first frame. Nothing is loaded until you ask, because whoever keeps the picture sees your
-IP address.
+of larger ones you see the first frame. Y changes the colour behind transparent pictures. Nothing is loaded until you
+ask, because whoever keeps the picture sees your IP address.
 
 Previews (3DS): **Menu > Picture previews** shows small ones right in the conversation. It is off at first, because
 then anyone who posts a picture can find out your IP address. Only links that end in `.jpg`, `.jpeg`, `.png` or `.gif`

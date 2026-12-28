@@ -145,7 +145,7 @@ static int orientation(const uint8_t *d, size_t n)
 
 typedef struct { Picture *pic; int w, h, turn; } Sink;     // w, h: before turning
 
-static bool sink_open(Sink *s, Picture *pic, int full_w, int full_h, int by, int turn)
+static bool sink_open(Sink *s, Picture *pic, int full_w, int full_h, int by, int turn, bool alpha)
 {
     s->pic = pic;
     s->turn = turn;
@@ -156,11 +156,13 @@ static bool sink_open(Sink *s, Picture *pic, int full_w, int full_h, int by, int
     pic->h = side ? s->w : s->h;
     pic->full_w = side ? full_h : full_w;
     pic->full_h = side ? full_w : full_h;
-    pic->rgb = malloc((size_t)s->w * s->h * 3);
+    size_t dots = (size_t)s->w * s->h;
+    pic->rgb = malloc(dots * (alpha ? 4 : 3));
+    pic->alpha = pic->rgb && alpha ? pic->rgb + dots * 3 : NULL;
     return pic->rgb;
 }
 
-static void sink_put(const Sink *s, int x, int y, int r, int g, int b)
+static void sink_put(const Sink *s, int x, int y, int r, int g, int b, int a)
 {
     int u = x, v = y;
     switch (s->turn)
@@ -173,8 +175,11 @@ static void sink_put(const Sink *s, int x, int y, int r, int g, int b)
         case 7: u = s->h - 1 - y; v = s->w - 1 - x; break;
         case 8: u = y; v = s->w - 1 - x; break;
     }
-    uint8_t *p = s->pic->rgb + ((size_t)v * s->pic->w + u) * 3;
+    size_t at = (size_t)v * s->pic->w + u;
+    uint8_t *p = s->pic->rgb + at * 3;
     p[0] = r, p[1] = g, p[2] = b;
+    if (s->pic->alpha)
+        s->pic->alpha[at] = a;
 }
 
 static int smaller_by(int w, int h, int pixels)
@@ -223,7 +228,7 @@ static const char *jpeg(stbi__context *s, int turn, int pixels, Picture *out)
         // The same rules as in load_jpeg_image()
         bool rgb = n == 3 && (j->rgb == 3 || (j->app14_color_transform == 0 && !j->jfif));
         bool cmyk = n == 4 && j->app14_color_transform == 0, ycck = n == 4 && j->app14_color_transform == 2;
-        if (!sink_open(&sink, out, w, h, by, turn))
+        if (!sink_open(&sink, out, w, h, by, turn, false))
             error = "outofmem";
         for (int y = 0; !error && y < sink.h; y++)
             for (int x = 0; x < sink.w; x++)
@@ -245,7 +250,7 @@ static const char *jpeg(stbi__context *s, int turn, int pixels, Picture *out)
                     for (int k = 0; ycck && k < 3; k++)
                         c[k] = (255 - c[k]) * c[3] / 255;
                 }
-                sink_put(&sink, x, y, c[0], c[1], c[2]);
+                sink_put(&sink, x, y, c[0], c[1], c[2], 255);
             }
     }
     stbi__cleanup_jpeg(j);
@@ -254,26 +259,34 @@ static const char *jpeg(stbi__context *s, int turn, int pixels, Picture *out)
 }
 
 // From n bytes per pixel, all in memory
-static const char *shrink(const uint8_t *in, int w, int h, int n, int pixels, Picture *out)
+// alpha: NULL, or every step bytes one
+static const char *shrink(const uint8_t *in, int w, int h, int n, const uint8_t *alpha, int step, int pixels, Picture *out)
 {
+    // Many have it without using it
+    size_t all = (size_t)w * h, i = 0;
+    while (alpha && i < all && alpha[i * step] == 255)
+        i++;
+    if (i == all)
+        alpha = NULL;
     int by = smaller_by(w, h, pixels);
     Sink sink;
-    if (!sink_open(&sink, out, w, h, by, 1))
+    if (!sink_open(&sink, out, w, h, by, 1, alpha))
         return "outofmem";
     for (int y = 0; y < sink.h; y++)
         for (int x = 0; x < sink.w; x++)
         {
-            int sum[3] = {0}, dots = 0;
+            int sum[4] = {0}, dots = 0;
             for (int v = y * by; v < h && v < (y + 1) * by; v++)
                 for (int u = x * by; u < w && u < (x + 1) * by; u++, dots++)
                 {
-                    const uint8_t *p = in + ((size_t)v * w + u) * n;
-                    int a = n == 2 ? p[1] : n == 4 ? p[3] : 255;
-                    // Grey behind what is transparent: both black and white drawings stay visible
+                    size_t at = (size_t)v * w + u;
+                    const uint8_t *p = in + at * n;
+                    int a = alpha ? alpha[at * step] : 255;
                     for (int k = 0; k < 3; k++)
-                        sum[k] += (p[n < 3 ? 0 : k] * a + 0x90 * (255 - a)) / 255;
+                        sum[k] += a == 255 ? p[n < 3 ? 0 : k] : p[n < 3 ? 0 : k] * a / 255;
+                    sum[3] += a;
                 }
-            sink_put(&sink, x, y, sum[0] / dots, sum[1] / dots, sum[2] / dots);
+            sink_put(&sink, x, y, sum[0] / dots, sum[1] / dots, sum[2] / dots, sum[3] / dots);
         }
     return NULL;
 }
@@ -295,7 +308,7 @@ static const char *png(stbi__context *s, int pixels, Picture *out)
             in[i] = v >> 8;
         }
     }
-    const char *error = shrink(in, w, h, n, pixels, out);
+    const char *error = shrink(in, w, h, n, n % 2 ? NULL : in + n - 1, n, pixels, out);
     limited_free(in);
     return error;
 }
@@ -307,12 +320,12 @@ static const char *gif(const uint8_t *data, size_t n, int pixels, Picture *out)
     if (!gif_size(data, n, &w, &h))
         return "damaged";
     // It can need room for two pictures
-    if (w > GIF_DOTS / h || (size_t)w * h * 6 > allowed)
+    if (w > GIF_DOTS / h || (size_t)w * h * 8 > allowed)
         return "outofmem";
     Gif *g = gif_open(data, n);
     if (!g)
         return "outofmem";
-    const char *error = gif_next(g) ? shrink(gif_rgb(g), w, h, 3, pixels, out) : "damaged";
+    const char *error = gif_next(g) ? shrink(gif_rgb(g), w, h, 3, gif_alpha(g), 1, pixels, out) : "damaged";
     out->moves = !error && gif_next(g);
     gif_close(g);
     return error;
@@ -325,7 +338,7 @@ const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pix
     if (error)
         return error;
     // What comes out is not taken from the limited memory
-    size_t result = pixels * 3;
+    size_t result = pixels * 4;
     allowed = memory > result ? memory - result : 0;
     Source from = {data, n, stop};
     stbi_io_callbacks io = {source_read, source_skip, source_end};
@@ -338,7 +351,7 @@ const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pix
     if (!error)
         return NULL;
     free(out->rgb);
-    out->rgb = NULL;
+    out->rgb = out->alpha = NULL;
     return !strcmp(error, "outofmem") || !strcmp(error, "too large") ? "The picture is too large for this console"
            : "The picture is damaged or of an unusual kind";
 }

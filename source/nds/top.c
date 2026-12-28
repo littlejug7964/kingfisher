@@ -35,9 +35,9 @@ static void draw_form(const UiView *v)
 
 // Too little memory for pictures here
 int preview_rows(int line) { (void)line; return 0; }
-bool preview_draw(const char *url, int len, int x, int y, int y0, int y1)
+bool preview_draw(const char *url, int len, int x, int y, int y0, int y1, Color back)
 {
-    (void)url; (void)len; (void)x; (void)y; (void)y0; (void)y1;
+    (void)url; (void)len; (void)x; (void)y; (void)y0; (void)y1; (void)back;
     return false;
 }
 void preview_animate(void) {}
@@ -47,6 +47,7 @@ bool picture_can(void) { return false; }
 void picture_open(const char *url) { (void)url; }
 void picture_close(void) {}
 PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)text; (void)size; (void)redraw; return PICTURE_NONE; }
+bool picture_behind(void) { return false; }
 bool picture_move(int dx, int dy) { (void)dx; (void)dy; return false; }
 bool picture_zoom(int dir) { (void)dir; return false; }
 

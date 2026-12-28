@@ -495,12 +495,13 @@ void chat_draw(int x0, int y0, int x1, int y1)
             int low = y, top = y - (under - hidden) * lh;
             y = top;
             top = top < y0 ? y0 : top;
+            Color back = i == chosen ? theme.border : hl ? theme.tint : theme.background;
             if (hl || i == chosen)
             {
-                gfx_fill(left, top, width, low - top, i == chosen ? theme.border : theme.tint);
+                gfx_fill(left, top, width, low - top, back);
                 gfx_fill(left, top, 2, low - top, i == chosen ? theme.accent : theme.highlight);
             }
-            if (!p || !preview_draw(p->s, p->len, left + 3 + INDENT * FONT_W(f), y, top, low))
+            if (!p || !preview_draw(p->s, p->len, left + 3 + INDENT * FONT_W(f), y, top, low, back))
             {
                 m->flags &= ~MF_PICTURE;        // the link has to do
                 ui_dirty();

@@ -769,6 +769,13 @@ static const uint8_t small_gif[] = {
     255,0,0,0,0,0,0,8,11,0,1,0,16,32,64,160,128,0,1,1,0,59
 };
 
+// 4 x 1, transparent but for one red dot that moves from the second place to the first
+static const uint8_t see_gif[] = {
+    71,73,70,56,57,97,4,0,1,0,129,0,0,0,0,0,255,0,0,0,0,0,0,0,0,33,255,11,78,69,84,83,67,65,80,69,50,46,48,3,1,0,
+    0,0,33,249,4,9,10,0,0,0,44,0,0,0,0,4,0,1,0,0,8,7,0,1,4,0,0,32,32,0,33,249,4,9,10,0,0,0,44,0,0,0,0,4,0,1,0,129,
+    0,0,0,255,0,0,0,0,0,0,0,0,8,6,0,3,0,24,24,16,0,59
+};
+
 static bool dot_is(const Gif *g, int x, int y, uint32_t want)
 {
     const uint8_t *p = gif_rgb(g) + (y * 4 + x) * 3;
@@ -814,8 +821,18 @@ static void test_gif(void)
     Picture p;
     bool stop = false;
     CHECK(!picture_decode(small_gif, sizeof(small_gif), 16 << 20, PICTURE_PIXELS, &stop, &p) && p.w == 4 && p.moves);
-    CHECK(p.rgb && p.rgb[0] == 0xFF && !p.rgb[1]);
+    CHECK(p.rgb && p.rgb[0] == 0xFF && !p.rgb[1] && !p.alpha);
     free(p.rgb);
+
+    copy = malloc(sizeof(see_gif));
+    memcpy(copy, see_gif, sizeof(see_gif));
+    g = gif_open(copy, sizeof(see_gif));
+    CHECK(g && gif_next(g) && !gif_alpha(g)[0] && gif_alpha(g)[1] == 255 && dot_is(g, 1, 0, 0xFF0000) && dot_is(g, 0, 0, 0));
+    CHECK(g && gif_next(g) && !gif_alpha(g)[1] && gif_alpha(g)[0] == 255 && dot_is(g, 1, 0, 0));    // cleared in between
+    gif_close(g);
+    CHECK(!picture_decode(copy, sizeof(see_gif), 16 << 20, PICTURE_PIXELS, &stop, &p) && p.alpha && !p.alpha[0] && p.alpha[1] == 255);
+    free(p.rgb);
+    free(copy);
 }
 
 // Otherwise variables of functions get fresh memory, and litter() has no effect
@@ -840,11 +857,11 @@ static void test_picture(void)
     if (p.rgb)
     {
         const uint8_t *top = p.rgb + (2 * 8 + 4) * 3, *low = p.rgb + (13 * 8 + 4) * 3;
-        CHECK(top[0] > 150 && top[2] < 60 && low[0] < 60 && low[2] > 150);
+        CHECK(!p.alpha && top[0] > 150 && top[2] < 60 && low[0] < 60 && low[2] > 150);
     }
     free(p.rgb);
     CHECK(!picture_decode(small_png, sizeof(small_png), room, PICTURE_PIXELS, &stop, &p) && p.w == 2 && p.h == 1);
-    CHECK(p.rgb && !memcmp(p.rgb, "\x0A\x14\x1E\x90\x90\x90", 6));
+    CHECK(p.rgb && !memcmp(p.rgb, "\x0A\x14\x1E\0\0\0", 6) && p.alpha && p.alpha[0] == 255 && !p.alpha[1]);
     free(p.rgb);
 
     // Cut off anywhere, or with any one byte changed, it must neither crash nor leak
@@ -868,7 +885,7 @@ static void test_picture(void)
             free(copy);
         }
     }
-    CHECK(allowed == room - PICTURE_PIXELS * 3);
+    CHECK(allowed == room - PICTURE_PIXELS * 4);
 
     // Over before it says how many colours it has
     litter();
@@ -881,8 +898,8 @@ static void test_picture(void)
     const char *why = picture_decode(copy, sizeof(small_png), room, PICTURE_PIXELS, &stop, &p);
     CHECK(why && !p.rgb);
     free(copy);
-    why = picture_decode(small_jpg, sizeof(small_jpg), PICTURE_PIXELS * 3 + 100, PICTURE_PIXELS, &stop, &p); CHECK(why); EQ(why ? why : "", large);
-    why = picture_decode(small_png, sizeof(small_png), PICTURE_PIXELS * 3 + 10, PICTURE_PIXELS, &stop, &p); CHECK(why); EQ(why ? why : "", large);
+    why = picture_decode(small_jpg, sizeof(small_jpg), PICTURE_PIXELS * 4 + 100, PICTURE_PIXELS, &stop, &p); CHECK(why); EQ(why ? why : "", large);
+    why = picture_decode(small_png, sizeof(small_png), PICTURE_PIXELS * 4 + 10, PICTURE_PIXELS, &stop, &p); CHECK(why); EQ(why ? why : "", large);
     stop = true;
     CHECK(picture_decode(small_jpg, sizeof(small_jpg), room, PICTURE_PIXELS, &stop, &p) && !p.rgb);
     CHECK(!strncmp(picture_check((const uint8_t *)"\n<!doctype html>", 16), "This link leads to a web page", 29));

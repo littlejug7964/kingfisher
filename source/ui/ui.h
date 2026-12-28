@@ -140,8 +140,8 @@ void ui_beep(void);
 // ---------------------------------------------------------------- previews in the conversation (3DS: preview.c)
 
 int  preview_rows(int line);            // lines of this height that one takes. 0: this console has none
-// Its place starts at x, y, but only y0 to y1 may be drawn on. false: there is nothing to show, now or later
-bool preview_draw(const char *url, int len, int x, int y, int y0, int y1);
+// Its place starts at x, y, but only y0 to y1 may be drawn on; back shows through its holes. false: there is nothing to show, now or later
+bool preview_draw(const char *url, int len, int x, int y, int y0, int y1, Color back);
 bool preview_tick(void);                // every frame; loads what is on screen. true: draw the conversation again
 void preview_animate(void);             // every frame in which nothing else was drawn
 void preview_begin(void);               // before the top screen is drawn, whatever is on it
@@ -155,4 +155,5 @@ void picture_close(void);
 PictureState picture_tick(char *text, size_t size, bool *redraw);   // every frame while open; text: what to say about it
 bool picture_move(int dx, int dy);      // in pixels of the normal top screen. true: draw again
 bool picture_zoom(int dir);             // 1 in, -1 out, 0 the next step
+bool picture_behind(void);              // another colour behind a transparent one
 bool picture_draw(void);                // on the whole top screen; false while there is nothing to show

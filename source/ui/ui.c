@@ -639,6 +639,7 @@ static void picture_buttons(u32 down, u32 held)
     else if (dx || dy)
         dirty_top |= picture_move(dx * 6, dy * 6);
     if (down & KEY_A) dirty_top |= picture_zoom(0);
+    if (down & KEY_Y) dirty_top |= picture_behind();
     if (down & KEY_L) dirty_top |= picture_zoom(-1);
     if (down & KEY_R) dirty_top |= picture_zoom(1);
 }

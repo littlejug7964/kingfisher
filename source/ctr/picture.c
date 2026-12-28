@@ -17,6 +17,10 @@ static PictureState state;
 static Picture picture;                 // while loading it belongs to the worker
 static const u8 *dots;                  // of the picture or of the current frame
 
+static const u8 *alpha;                 // the same, or NULL
+static bool see_through;                // at least in one frame so far
+static int behind;                      // 0 theme, 1 white, 2 black; stays for the next picture
+
 static Gif *gif;                        // while it moves
 static u8 *gif_file;
 static uint32_t gif_next_at;
@@ -74,6 +78,8 @@ static void show(void)
     at_x = picture.w * ONE / 2;
     at_y = picture.h * ONE / 2;
     dots = picture.rgb;
+    alpha = picture.alpha;
+    see_through = alpha;
     gif_file = load_take(&size);
     if (gif_is(gif_file, size) && picture.full_w * picture.full_h <= GIF_MOVES)
         gif = gif_open(gif_file, size);
@@ -99,6 +105,10 @@ static bool move_on(void)
     if ((int32_t)(now - gif_next_at) > 0)
         gif_next_at = now;              // too slow for it; no hurrying after it
     dots = gif_rgb(gif);
+    alpha = gif_alpha(gif);
+    if (!memchr(alpha, 0, picture.w * picture.h))
+        alpha = NULL;
+    see_through |= alpha != NULL;
     return ms;
 }
 
@@ -124,8 +134,8 @@ PictureState picture_tick(char *t, size_t size, bool *redraw)
             break;
         case PICTURE_DECODING: str_copy(t, size, "Decoding..."); break;
         case PICTURE_SHOWN:
-            snprintf(t, size, "%d x %d pixels%s", picture.full_w, picture.full_h,
-                     picture.moves && !gif ? ".\nToo large to play, so this is the first frame" : "");
+            snprintf(t, size, "%d x %d pixels%s%s", picture.full_w, picture.full_h,
+                     see_through ? ", transparent\nY: change what is behind it" : "", picture.moves && !gif ? ".\nToo large to play, so this is the first frame" : "");
             break;
         default: str_copy(t, size, load.error); break;
     }
@@ -167,6 +177,14 @@ bool picture_zoom(int dir)
     return zoom != was;
 }
 
+bool picture_behind(void)
+{
+    if (state != PICTURE_SHOWN || !see_through)
+        return false;
+    behind = (behind + 1) % 3;
+    return true;
+}
+
 bool picture_draw(void)
 {
     static u8 row[800 * 3];
@@ -174,7 +192,11 @@ bool picture_draw(void)
     if (state != PICTURE_SHOWN)
         return false;
     int s = step(), wide = top_w / 400, x0 = top_w, x1 = 0;
-    gfx_fill(0, 0, top_w, 240, 0);
+    // Black around what has no holes, as around any photo
+    Color back = !see_through || behind == 2 ? 0 : behind ? 0xFFFF : theme.background;
+    // Low bits stay 0, so that the pattern of gfx_dither() leaves the plain background as it is
+    int back_r = (back >> 11) << 3, back_g = (back >> 5 & 63) << 2, back_b = (back & 31) << 3;
+    gfx_fill(0, 0, top_w, 240, back);
     for (int x = 0; x <= top_w; x++)
     {
         int at = at_x + (x - top_w / 2) * s / wide;
@@ -203,6 +225,16 @@ bool picture_draw(void)
             u8 *o = row + x * 3;
             if (n > 1)
                 r /= n, g /= n, b /= n;
+            if (alpha)
+            {
+                int a = 0;
+                for (int v = y0; v < y1; v++)
+                    for (int u = u0; u < u1; u++)
+                        a += alpha[v * picture.w + u];
+                a = 255 - a / n;
+                r += back_r * a / 255, g += back_g * a / 255, b += back_b * a / 255;
+                r = r > 255 ? 255 : r, g = g > 255 ? 255 : g, b = b > 255 ? 255 : b;
+            }
             o[0] = r, o[1] = g, o[2] = b;
         }
         gfx_photo_row(x0, y, x1 - x0, row + x0 * 3);

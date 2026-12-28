@@ -10,7 +10,8 @@
 
 typedef struct
 {
-    uint8_t *rgb;                       // from malloc, 3 bytes per pixel
+    uint8_t *rgb;                       // from malloc, 3 bytes per pixel. Already multiplied by alpha
+    uint8_t *alpha;                     // 1 byte per pixel, in the same block; NULL: nothing is transparent
     int w, h;                           // as it is here
     int full_w, full_h;                 // as it was sent
     bool moves;                         // a GIF with more frames; this is the first

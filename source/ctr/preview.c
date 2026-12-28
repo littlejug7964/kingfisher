@@ -23,6 +23,7 @@
 typedef struct
 {
     Color *dots;                        // all frames, one after the other
+    u8 *alpha;                          // the same; NULL: nothing is transparent
     u16 *ms;                            // how long each one stays
     int  w, h, frames;
 } Thumb;
@@ -37,6 +38,7 @@ typedef struct Preview
     uint32_t next_at;
     uint32_t seen, since;               // the last drawing it was part of; on screen without a break since
     int  x, y, y0, y1;                  // where that was, and what may be drawn on
+    Color back;                         // what is behind it there
 } Preview;
 
 static Preview *all;
@@ -50,13 +52,26 @@ static Thumb made;                      // by the worker
 static void drop(void)
 {
     free(made.dots);
+    free(made.alpha);
     free(made.ms);
     memset(&made, 0, sizeof(made));
 }
 
-static bool add(const u8 *rgb, int w, int h, int ms)
+static bool add(const u8 *rgb, const u8 *alpha, int w, int h, int ms)
 {
-    Color *out = realloc(made.dots, (size_t)made.w * made.h * (made.frames + 1) * sizeof(Color));
+    size_t size = (size_t)made.w * made.h;
+    u8 *see = NULL;
+    if (alpha || made.alpha)
+    {
+        see = realloc(made.alpha, size * (made.frames + 1));
+        if (!see)
+            return false;
+        if (!made.alpha)
+            memset(see, 255, size * made.frames);       // those before had no holes
+        made.alpha = see;
+        see += size * made.frames;
+    }
+    Color *out = realloc(made.dots, size * (made.frames + 1) * sizeof(Color));
     if (out)
         made.dots = out;
     u16 *times = realloc(made.ms, (made.frames + 1) * sizeof(u16));
@@ -65,7 +80,7 @@ static bool add(const u8 *rgb, int w, int h, int ms)
     if (!out || !times)
         return false;
     times[made.frames] = ms;
-    out += made.w * made.h * made.frames++;
+    out += size * made.frames++;
     for (int y = 0; y < made.h; y++)
         for (int x = 0; x < made.w; x++)
         {
@@ -77,6 +92,13 @@ static bool add(const u8 *rgb, int w, int h, int ms)
                 for (const u8 *p = rgb + (v * w + x0) * 3, *e = p + (x1 - x0) * 3; p < e; p += 3)
                     c[0] += p[0], c[1] += p[1], c[2] += p[2];
             *out++ = gfx_dither(x, y, c[0] / n, c[1] / n, c[2] / n);
+            if (!see)
+                continue;
+            int a = alpha ? 0 : 255 * n;
+            for (int v = y0; alpha && v < y1; v++)
+                for (int u = x0; u < x1; u++)
+                    a += alpha[v * w + u];
+            *see++ = a / n;
         }
     return true;
 }
@@ -102,6 +124,8 @@ static void thin_out(void)
     {
         int ms = made.ms[i] + (i + 1 < made.frames ? made.ms[i + 1] : 0);
         memmove(made.dots + dots * n, made.dots + dots * i, dots * sizeof(Color));
+        if (made.alpha)
+            memmove(made.alpha + dots * n, made.alpha + dots * i, dots);
         made.ms[n] = ms < 0xFFFF ? ms : 0xFFFF;
     }
     made.frames = n;
@@ -116,7 +140,7 @@ static const char *play(const u8 *file, int size, const volatile bool *stop)
     if (!g)
         return "memory";
     size_for(w, h);
-    int most = GIF_BYTES / (made.w * made.h * (int)sizeof(Color)), every = 1, wait = 0;
+    int most = GIF_BYTES / (made.w * made.h * ((int)sizeof(Color) + 1)), every = 1, wait = 0;
     most = most > 100 ? 100 : most;
     bool ok = true;
     for (int i = 0, ms; ok && !*stop && i < GIF_WORK / (w * h) + 1 && (ms = gif_next(g)); i++)
@@ -139,7 +163,7 @@ static const char *play(const u8 *file, int size, const volatile bool *stop)
                 continue;
             }
         }
-        ok = add(gif_rgb(g), w, h, ms);
+        ok = add(gif_rgb(g), memchr(gif_alpha(g), 0, w * h) ? gif_alpha(g) : NULL, w, h, ms);
     }
     gif_close(g);
     if (made.frames)
@@ -157,7 +181,7 @@ static const char *work(const u8 *file, int size, size_t memory, const volatile 
     if (error)
         return error;
     size_for(p.full_w, p.full_h);
-    bool ok = add(p.rgb, p.w, p.h, 0);
+    bool ok = add(p.rgb, p.alpha, p.w, p.h, 0);
     free(p.rgb);
     if (!ok)
         drop();
@@ -168,7 +192,7 @@ static const LoadJob job = {work, drop};
 
 // ---------------------------------------------------------------- what is kept
 
-static size_t bytes(const Preview *p) { return (size_t)p->t.w * p->t.h * p->t.frames * sizeof(Color); }
+static size_t bytes(const Preview *p) { return (size_t)p->t.w * p->t.h * p->t.frames * (sizeof(Color) + (p->t.alpha ? 1 : 0)); }
 
 static void forget(Preview **at)
 {
@@ -177,6 +201,7 @@ static void forget(Preview **at)
         load_close();
     *at = p->next;
     free(p->t.dots);
+    free(p->t.alpha);
     free(p->t.ms);
     free(p->url);
     free(p);
@@ -236,13 +261,37 @@ int preview_rows(int line) { return (HEIGHT + 4 + line - 1) / line; }
 
 static void paint(const Preview *p)
 {
-    const Color *in = p->t.dots + p->t.w * p->t.h * p->frame;
-    for (int y = 0; y < p->t.h; y++, in += p->t.w)
-        if (p->y + y >= p->y0 && p->y + y < p->y1)
-            gfx_dots(p->x, p->y + y, p->t.w, in);
+    int w = p->t.w, first = w * p->t.h * p->frame;
+    const Color *in = p->t.dots + first;
+    const u8 *alpha = p->t.alpha ? p->t.alpha + first : NULL;
+    int red = p->back >> 11, green = p->back >> 5 & 63, blue = p->back & 31;
+    static Color row[WIDTH * 2];
+    for (int y = 0; y < p->t.h; y++, in += w)
+    {
+        if (p->y + y < p->y0 || p->y + y >= p->y1)
+            continue;
+        if (!alpha)
+        {
+            gfx_dots(p->x, p->y + y, w, in);
+            continue;
+        }
+        for (int x = 0; x < w; x++)
+        {
+            int a = 255 - alpha[y * w + x], c = in[x];
+            if (a == 255)
+                c = p->back;
+            else if (a)
+            {
+                int r = (c >> 11) + (red * a + 127) / 255, g = (c >> 5 & 63) + (green * a + 127) / 255, b = (c & 31) + (blue * a + 127) / 255;
+                c = (r > 31 ? 31 : r) << 11 | (g > 63 ? 63 : g) << 5 | (b > 31 ? 31 : b);
+            }
+            row[x] = c;
+        }
+        gfx_dots(p->x, p->y + y, w, row);
+    }
 }
 
-bool preview_draw(const char *url, int len, int x, int y, int y0, int y1)
+bool preview_draw(const char *url, int len, int x, int y, int y0, int y1, Color back)
 {
     Preview *p = find(url, len);
     if (!p || p->state == BAD)
@@ -254,6 +303,7 @@ bool preview_draw(const char *url, int len, int x, int y, int y0, int y1)
     p->y = y + 2;
     p->y0 = y0;
     p->y1 = y1;
+    p->back = back;
     if (p->state == READY)
     {
         paint(p);
