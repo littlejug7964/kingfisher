@@ -23,6 +23,10 @@ sound = true
 open_chat = false               # also for the conversation on screen
 led = "yellow"                  # 3DS, lid closed: off, yellow, green, blue
 
+[preview]                       # 3DS
+images = false                  # show pictures from links; tells whoever keeps them your IP address
+# channels = ["#retro", "#nds"] # only in these; without this line everywhere
+
 [updates]
 check = true                    # ask GitHub at start whether there is a new version
 

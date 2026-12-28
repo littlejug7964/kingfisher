@@ -227,12 +227,28 @@ static u8 layout_key(void)
     return cols() << 1 | app.conf.timestamps;       // 100 columns at most
 }
 
+// The first link to a picture that someone wrote, or NULL
+static const Part *picture_part(void)
+{
+    bool said = false;
+    for (int i = 0; i < nparts; i++)
+    {
+        said |= parts[i].kind == PART_TEXT;
+        if (said && parts[i].kind == PART_LINK && link_is_picture(parts[i].s, parts[i].len))
+            return &parts[i];
+    }
+    return NULL;
+}
+
 static int msg_lines(Msg *m)
 {
     if (m->lines_key != layout_key())
     {
         build(m);
         m->lines = wrap(cols());
+        m->flags &= ~MF_PICTURE;
+        if (picture_part())
+            m->flags |= MF_PICTURE;
         m->lines_key = layout_key();
     }
     return m->lines;
@@ -259,7 +275,21 @@ static void rule(int y, const char *label, Color color)
     gfx_text(f, left + x, y, w, label, color, 0);
 }
 
-static int height(Buffer *b, int i) { return msg_lines(b->msgs[i]) + has_date(b, i) + has_divider(b, i); }
+static int line_height(void) { return FONT_H(font()) + (app.conf.small_font ? 1 : 0); }
+
+// The text, and below it the preview
+static int preview_lines(const Buffer *b, const Msg *m)
+{
+    return (m->flags & MF_PICTURE) && m->type <= MSG_NOTICE && buffer_previews(b) ? preview_rows(line_height()) : 0;
+}
+
+static int msg_rows(const Buffer *b, Msg *m)
+{
+    int n = msg_lines(m);               // finds out about the preview, too
+    return n + preview_lines(b, m);
+}
+
+static int height(Buffer *b, int i) { return msg_rows(b, b->msgs[i]) + has_date(b, i) + has_divider(b, i); }
 
 // ---------------------------------------------------------------- picking a part of a message
 
@@ -306,7 +336,7 @@ static int pickable(Buffer *b, int i, int dir, int *below)
 
 static void pick(Buffer *b, int i, int below, bool from_top)
 {
-    int n = msg_lines(b->msgs[i]), see = n < rows ? n : rows, low = from_top ? below + n - see : below;
+    int n = msg_rows(b, b->msgs[i]), see = n < rows ? n : rows, low = from_top ? below + n - see : below;
     build(b->msgs[i]);
     sel_buf = b;
     sel_msg = b->msgs[i];
@@ -323,7 +353,7 @@ bool chat_select(void)
     if (!b)
         return false;
     int below = 0, i = b->nmsgs - 1;
-    while (i >= 0 && below + msg_lines(b->msgs[i]) <= b->scroll)
+    while (i >= 0 && below + msg_rows(b, b->msgs[i]) <= b->scroll)
         below += height(b, i--);
     i = pickable(b, i, -1, &below);
     if (i < 0)
@@ -341,7 +371,7 @@ void chat_select_message(int dir)
     for (int k = b->nmsgs - 1; k > i; k--)
         below += height(b, k);
     // The rest of a long message first
-    int over = below + msg_lines(b->msgs[i]) - b->scroll - rows, under = b->scroll - below;
+    int over = below + msg_rows(b, b->msgs[i]) - b->scroll - rows, under = b->scroll - below;
     if (dir < 0 && over > 0)
         scroll_to(b, b->scroll + (over < rows ? over : rows - 1));
     else if (dir > 0 && under > 0)
@@ -373,7 +403,7 @@ void chat_select_part(int dir)
         line++;
     for (int k = b->nmsgs - 1; k > i; k--)
         below += height(b, k);
-    below += n - 1 - line;
+    below += preview_lines(b, b->msgs[i]) + n - 1 - line;
     if (below < b->scroll)
         scroll_to(b, below);
     else if (below >= b->scroll + rows)
@@ -410,7 +440,7 @@ static void hold_position(Buffer *b)
     {
         int add = 0, i = b->nmsgs - 1;
         for (; i >= 0 && b->msgs[i] != last_msg; i--)
-            add += msg_lines(b->msgs[i]);
+            add += msg_rows(b, b->msgs[i]);
         if (i >= 0)
             b->scroll += add;
     }
@@ -426,7 +456,7 @@ void chat_draw(int x0, int y0, int x1, int y1)
     width = x1 - x0;
     const Font *f = font();
     Buffer *b = app.active;
-    int lh = FONT_H(f) + (app.conf.small_font ? 1 : 0), total = 0;
+    int lh = line_height(), total = 0;
     rows = (y1 - y0) / lh;
     gfx_fill(left, y0, width, y1 - y0, theme.background);
     if (!b)
@@ -445,7 +475,7 @@ void chat_draw(int x0, int y0, int x1, int y1)
     for (int i = b->nmsgs - 1; i >= 0 && y > y0; i--)
     {
         Msg *m = b->msgs[i];
-        int n = msg_lines(m), extra = has_date(b, i) + has_divider(b, i);
+        int n = msg_rows(b, m), extra = has_date(b, i) + has_divider(b, i);
         if (skip >= n + extra)
         {
             skip -= n + extra;
@@ -457,6 +487,25 @@ void chat_draw(int x0, int y0, int x1, int y1)
         if (i == chosen && sel_part < nparts && parts[sel_part].kind != PART_TEXT)
             for (int k = parts[sel_part].from; k < parts[sel_part].to; k++)
                 cells[k].attr |= AT_REVERSE;
+        int under = preview_lines(b, m), hidden = skip < under ? skip : under;
+        skip -= hidden;
+        if (under > hidden)
+        {
+            const Part *p = picture_part();
+            int low = y, top = y - (under - hidden) * lh;
+            y = top;
+            top = top < y0 ? y0 : top;
+            if (hl || i == chosen)
+            {
+                gfx_fill(left, top, width, low - top, i == chosen ? theme.border : theme.tint);
+                gfx_fill(left, top, 2, low - top, i == chosen ? theme.accent : theme.highlight);
+            }
+            if (!p || !preview_draw(p->s, p->len, left + 3 + INDENT * FONT_W(f), y, top, low))
+            {
+                m->flags &= ~MF_PICTURE;        // the link has to do
+                ui_dirty();
+            }
+        }
         for (int l = n - 1; l >= 0; l--)
         {
             if (skip > 0)

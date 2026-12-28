@@ -117,6 +117,11 @@ to a web page. A or L / R zoom, the D-pad, Circle Pad or stylus move it, B close
 of larger ones you see the first frame. Nothing is loaded until you ask, because whoever keeps the picture sees your
 IP address.
 
+Previews (3DS): **Menu > Picture previews** shows small ones right in the conversation. It is off at first, because
+then anyone who posts a picture can find out your IP address. Only links that end in `.jpg`, `.jpeg`, `.png` or `.gif`
+are tried, up to 3 MB, when they come on screen, and never anything in your home network. `config.toml` can
+[limit them to some channels](docs/configuration.md#preview).
+
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one
 joins it. Big networks have thousands of channels, so only the busiest are shown (300 on the DS, 2000 on
 the 3DS); **Search** or `/list word` finds the small ones too.

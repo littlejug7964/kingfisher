@@ -70,6 +70,23 @@ Buffer *buffer_find(Server *s, const char *name)
     return NULL;
 }
 
+bool buffer_previews(const Buffer *b)
+{
+    if (!app.conf.previews || b->type < BUF_CHANNEL)
+        return false;
+    if (!app.conf.preview_channels)
+        return true;
+    int n = strlen(b->name);
+    for (const char *p = app.conf.preview_channels; *p; p += *p == ',')
+    {
+        int k = strcspn(p, ",");
+        if (k == n && str_ieqn(p, b->name, n))
+            return true;
+        p += k;
+    }
+    return false;
+}
+
 Buffer *sidebar_next(Buffer *b) { return b ? b->next : all; }
 
 static void msg_free(Msg *m)

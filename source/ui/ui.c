@@ -235,7 +235,7 @@ static void left_right(int dir)
 // Only what was toggled here goes into state.toml, so that edits to
 // config.toml keep working for everything else.
 enum { ST_THEME = 1, ST_FONT = 2, ST_SOUND = 4, ST_TIMES = 8, ST_JOINS = 16, ST_WIFI = 32, ST_WIDE = 64, ST_SIDE = 128, ST_NICKS = 256, ST_SCROLL = 512,
-       ST_OPEN = 1024, ST_LED = 2048 };
+       ST_OPEN = 1024, ST_LED = 2048, ST_PREVIEW = 4096 };
 static int changed;
 
 static size_t quote(char *o, const char *s)
@@ -255,7 +255,7 @@ static size_t quote(char *o, const char *s)
 
 static void save_state(int what)
 {
-    static char b[900], q[2][200];
+    static char b[1100], q[2][200];
     const Config *c = &app.conf;
     int n = 0;
     changed |= what;
@@ -273,6 +273,7 @@ static void save_state(int what)
     if (changed & ST_WIDE) n += sprintf(b + n, "wide = %s\n", c->wide ? "true" : "false");
     if (changed & ST_SIDE) n += sprintf(b + n, "sidebar = %s\n", c->sidebar ? "true" : "false");
     if (changed & ST_NICKS) n += sprintf(b + n, "nicklist = %s\n", c->nicklist ? "true" : "false");
+    if (changed & ST_PREVIEW) n += sprintf(b + n, "[preview]\nimages = %s\n", c->previews ? "true" : "false");
     n += sprintf(b + n, "[notifications]\n");
     if (changed & ST_SOUND) n += sprintf(b + n, "sound = %s\n", c->sound ? "true" : "false");
     if (changed & ST_LED) n += sprintf(b + n, "led = \"%s\"\n", led_names[c->led]);
@@ -303,6 +304,7 @@ void ui_init(void)
         if (strstr(t, "\nsound =")) changed |= ST_SOUND;
         if (strstr(t, "\nopen_chat =")) changed |= ST_OPEN;
         if (strstr(t, "\nled =")) changed |= ST_LED;
+        if (strstr(t, "\nimages =")) changed |= ST_PREVIEW;
         if (strstr(t, "\n[wifi]")) changed |= ST_WIFI;
         free(t);
     }
@@ -844,7 +846,7 @@ typedef enum
     M_WIFI,
 #endif
 #ifdef __3DS__
-    M_WIDE, M_SIDE, M_NICKS, M_LED,
+    M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
 #endif
     M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
     M_READALL, M_UPDATE, M_HELP, M_DIAG, M_COUNT
@@ -874,6 +876,10 @@ static void menu_label(int i, char *o, size_t n, const char **value)
             break;
         case M_SIDE: str_copy(o, n, "Buffers on top screen"); *value = c->sidebar ? "on" : "off"; break;
         case M_NICKS: str_copy(o, n, "Users on top screen"); *value = c->nicklist ? "on" : "off"; break;
+        case M_PREVIEW:
+            str_copy(o, n, "Picture previews");
+            *value = !c->previews ? "off" : c->preview_channels ? "in some chats" : "on";
+            break;
         case M_LED: str_copy(o, n, "Light on mentions when closed"); *value = led_names[c->led]; break;
 #endif
         case M_FONT: str_copy(o, n, "Text size"); *value = c->small_font ? "small" : "normal"; break;
@@ -907,6 +913,14 @@ static const char help[] =
     "New 3DS: ZL users, ZR next unread, C-stick scrolls faster\n"
 #endif
     "Close the lid: screens off, still connected";
+
+#ifdef __3DS__
+static void previews_yes(void)
+{
+    app.conf.previews = true;
+    save_state(ST_PREVIEW);
+}
+#endif
 
 static void menu_run(int i)
 {
@@ -943,6 +957,17 @@ static void menu_run(int i)
             break;
         case M_SIDE: c->sidebar = !c->sidebar; save_state(ST_SIDE); break;
         case M_NICKS: c->nicklist = !c->nicklist; save_state(ST_NICKS); break;
+        case M_PREVIEW:
+            if (!c->previews)
+                dialog("Picture previews", "Pictures that people link to will load by themselves when they come on screen."
+                       "\n\nWhoever keeps such a picture sees your IP address, so anyone who posts one can find it out. "
+                       "config.toml can limit this to some channels.", "Turn on", previews_yes, NULL);
+            else
+            {
+                c->previews = false;
+                save_state(ST_PREVIEW);
+            }
+            break;
         case M_LED:
             if (!led_names[++c->led])
                 c->led = 0;
@@ -2167,6 +2192,8 @@ void ui_frame(void)
     update_frame();
     if (mode == MODE_PICTURE)
         picture_frame();
+    else
+        dirty_top |= preview_tick();
     if (update.asked && update.state != UP_CHECKING && mode == MODE_NORMAL)
         update_answer();
     if (chanlist.show && mode == MODE_NORMAL)
@@ -2190,7 +2217,10 @@ void ui_frame(void)
         ui_draw_top();
     }
     else if (mode != MODE_FORM && !photo)
+    {
         header_tick();
+        preview_animate();
+    }
     if (dirty_bot)
     {
         dirty_bot = false;

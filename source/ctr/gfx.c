@@ -68,7 +68,7 @@ void gfx_present(int s)
     gfxScreenSwapBuffers(s ? GFX_BOTTOM : GFX_TOP, false);
 }
 
-void gfx_present_rows(int s, int rows)
+static void present_part(int s, int x0, int y0, int w, int h)
 {
     // Straight into the picture on display. The hidden one is older, and the
     // next gfx_present() replaces it completely.
@@ -77,12 +77,15 @@ void gfx_present_rows(int s, int rows)
     u16 *out = (u16 *)gfxGetFramebuffer(screen, GFX_LEFT, NULL, NULL);
     gfxSetDoubleBuffering(screen, true);
     const Color *in = s ? fb_bot[0] : fb_top[0];
-    int w = s ? 320 : top_w, st = s ? 320 : 800;
-    for (int x = 0; x < w; x++)
-        for (int y = 0; y < rows; y++)
+    int st = s ? 320 : 800;
+    for (int x = x0; x < x0 + w; x++)
+        for (int y = y0; y < y0 + h; y++)
             out[x * 240 + 239 - y] = in[y * st + x];
-    GSPGPU_FlushDataCache(out, w * 240 * 2);
+    GSPGPU_FlushDataCache(out + x0 * 240, w * 240 * 2);
 }
+
+void gfx_present_rows(int s, int rows) { present_part(s, 0, 0, s ? 320 : top_w, rows); }
+void gfx_present_part(int x, int y, int w, int h) { present_part(0, x, y, x + w > top_w ? top_w - x : w, h); }
 
 Color gfx_rgb(uint32_t c) { return RGB8_to_565((c >> 16 & 255), (c >> 8 & 255), (c & 255)); }
 
@@ -107,16 +110,28 @@ void gfx_fill(int x, int y, int w, int h, Color c)
             *p++ = c;
 }
 
-void gfx_photo_row(int x, int y, int w, const u8 *rgb)
+Color gfx_dither(int x, int y, int r, int g, int b)
 {
     // 5 or 6 bits per colour would leave bands in the sky; a fine pattern hides them
     static const u8 pattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    int d = pattern[y & 3][x & 3];
+    r += d / 2, g += d / 4, b += d / 2;
+    return RGB8_to_565(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+}
+
+void gfx_photo_row(int x, int y, int w, const u8 *rgb)
+{
     Color *p = cur + y * stride + x;
     for (int i = 0; i < w; i++, rgb += 3)
-    {
-        int d = pattern[y & 3][(x + i) & 3], r = rgb[0] + d / 2, g = rgb[1] + d / 4, b = rgb[2] + d / 2;
-        p[i] = RGB8_to_565(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
-    }
+        p[i] = gfx_dither(x + i, y, rgb[0], rgb[1], rgb[2]);
+}
+
+void gfx_dots(int x, int y, int w, const Color *dots)
+{
+    if (x + w > cur_w)
+        w = cur_w - x;
+    if (w > 0)
+        memcpy(cur + y * stride + x, dots, w * sizeof(Color));
 }
 
 static const u8 *glyph(const Font *f, uint32_t cp)

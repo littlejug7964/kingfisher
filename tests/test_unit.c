@@ -82,6 +82,49 @@ static void test_public(void)
     for (size_t i = 0; i < sizeof(out) / 4; i++) CHECK(ip_is_public(out[i]));
 }
 
+#define PIC(s) link_is_picture(s, strlen(s))
+static void test_picture_links(void)
+{
+    CHECK(PIC("https://a.org/b.jpg") && PIC("http://a.org/b.JPEG?w=2#x") && PIC("www.a.org/x/y.png") && PIC("https://a.org/c.gif"));
+    CHECK(!PIC("https://a.org/b.html?x=.png") && !PIC("https://a.org/b.html#/x.png") && !PIC("https://a.png") && !PIC("www.a.png"));
+    CHECK(!PIC("irc://a.org/b.png") && !PIC("https://a.org/b.webp") && !PIC("https://a.org/") && !PIC(""));
+    CHECK(!link_is_picture("https://a.org/b.png", 18));
+}
+
+static void parse(Config *c, const char *text)
+{
+    char *t = strdup(text);             // it is changed on the way
+    config_parse(c, t);
+    free(t);
+}
+
+static void test_previews(void)
+{
+    Config c;
+    config_init(&c);
+    Buffer b = {.type = BUF_CHANNEL, .name = (char *)"#Retro"};
+    parse(&c, "");
+    CHECK(!c.previews && !c.preview_channels && !*c.error);
+    app.conf.previews = false; CHECK(!buffer_previews(&b));
+    parse(&c, "[preview]\nimages = true\nchannels = [\"#nds\", \"#retro\"]\n");
+    CHECK(c.previews && !*c.error);
+    app.conf.previews = true;
+    CHECK(buffer_previews(&b));
+    app.conf.preview_channels = c.preview_channels;
+    CHECK(buffer_previews(&b));
+    b.name = (char *)"#ret"; CHECK(!buffer_previews(&b));
+    b.name = (char *)"#nds"; CHECK(buffer_previews(&b));
+    b.type = BUF_SERVER; CHECK(!buffer_previews(&b));
+    b.type = BUF_CHANNEL;
+    parse(&c, "[preview]\nchannels = []\n");
+    app.conf.preview_channels = c.preview_channels;
+    CHECK(!buffer_previews(&b));                       // an empty list: nowhere
+    parse(&c, "[preview]\nimages = 3\n"); CHECK(*c.error);
+    app.conf.previews = false;
+    app.conf.preview_channels = NULL;
+    config_free(&c);
+}
+
 static void test_config(void)
 {
     static const char src[] =
@@ -836,8 +879,8 @@ int main(void)
     signal(SIGPIPE, SIG_IGN);
     app_init();
     test_parse(); test_util();
-    test_links(); test_public(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif();
+    test_links(); test_public(); test_picture_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_previews();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

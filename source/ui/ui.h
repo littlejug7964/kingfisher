@@ -137,6 +137,15 @@ void ui_wrapped(const Font *f, int x, int y, int cols, const char *s, Color c);
 void ui_buffer_row(const Font *f, int x0, int y, int w, int h, Buffer *b);
 void ui_beep(void);
 
+// ---------------------------------------------------------------- previews in the conversation (3DS: preview.c)
+
+int  preview_rows(int line);            // lines of this height that one takes. 0: this console has none
+// Its place starts at x, y, but only y0 to y1 may be drawn on. false: there is nothing to show, now or later
+bool preview_draw(const char *url, int len, int x, int y, int y0, int y1);
+bool preview_tick(void);                // every frame; loads what is on screen. true: draw the conversation again
+void preview_animate(void);             // every frame in which nothing else was drawn
+void preview_begin(void);               // before the top screen is drawn, whatever is on it
+
 // ---------------------------------------------------------------- pictures from the web (3DS: picture.c)
 
 typedef enum { PICTURE_NONE, PICTURE_LOADING, PICTURE_DECODING, PICTURE_SHOWN, PICTURE_FAILED } PictureState;

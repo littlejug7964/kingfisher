@@ -17,6 +17,7 @@ bool  str_ieq(const char *a, const char *b);
 bool  str_ieqn(const char *a, const char *b, size_t n);
 int   link_length(const char *s);                   // of the web or chat address that s starts with, or 0
 int   channel_length(const char *s);                // the same for a #channel
+bool  link_is_picture(const char *s, int len);      // going by the end of its path
 bool  ip_is_public(const uint8_t ip[4]);            // false: at home, or not a single computer
 int   str_icmp(const char *a, const char *b);
 int   utf8_decode(const char *s, uint32_t *cp);     // bytes used, >=1 unless '\0'
@@ -90,6 +91,8 @@ typedef struct
     bool  scroll_topic;
     bool  wide, sidebar, nicklist;      // 3DS top screen
     bool  check_updates;
+    bool  previews;             // 3DS: load pictures by themselves
+    char *preview_channels;     // comma separated; NULL: everywhere
     bool  tz_auto;
     int   tz_minutes;
     uint32_t colors[16];        // 0x1RRGGBB when overridden
@@ -164,7 +167,7 @@ typedef enum
     MSG_CHAT, MSG_ACTION, MSG_NOTICE, MSG_EVENT, MSG_INFO, MSG_ERROR
 } MsgType;
 
-enum { MF_HIGHLIGHT = 1, MF_OWN = 2, MF_HISTORY = 4, MF_REDACTED = 8 };
+enum { MF_HIGHLIGHT = 1, MF_OWN = 2, MF_HISTORY = 4, MF_REDACTED = 8, MF_PICTURE = 16 };  // MF_PICTURE: has a preview, owned by the UI
 
 typedef struct
 {
@@ -324,6 +327,7 @@ void    buffer_trim(Buffer *b, int keep);
 void    buffer_load_older(Buffer *b);
 void    buffer_mark_read(Buffer *b);           // also tells the bouncer
 Member *buffer_member(Buffer *b, const char *nick);
+bool    buffer_previews(const Buffer *b);       // pictures in it load by themselves
 Buffer *sidebar_next(Buffer *b);                // NULL starts from the top
 // Fills out with matching nicks / commands / channels, best first.
 int     app_complete(Buffer *b, const char *word, bool line_start, char out[][40], int max);

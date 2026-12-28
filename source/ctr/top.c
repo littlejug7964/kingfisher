@@ -83,6 +83,7 @@ void ui_draw_top(void)
     UiView v;
     ui_view(&v);
     gfx_target(0);
+    preview_begin();
     if (v.mode == MODE_FORM)
     {
         draw_form(&v);

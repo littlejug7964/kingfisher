@@ -41,6 +41,15 @@ These go before the first `[section]`.
 | `open_chat` | `false` | Also when they arrive in the conversation you are looking at |
 | `led` | `"yellow"` | 3DS: colour of the notification light when they arrive while the lid is closed, until you open it. `"off"`, `"yellow"`, `"green"` or `"blue"`. The system uses green for StreetPass and blue for SpotPass. |
 
+## `[preview]`
+
+3DS only.
+
+| Option | Default | |
+|---|---|---|
+| `images` | `false` | Show pictures that people link to in the conversation. They load by themselves when they come on screen, so whoever keeps them, and with that anyone who posts one, can find out your IP address. |
+| `channels` | everywhere | Only in these channels and private chats, such as `["#retro", "alice"]`, on every network. An empty list means nowhere. |
+
 ## `[updates]`
 
 | Option | Default | |

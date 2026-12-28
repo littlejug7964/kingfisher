@@ -88,6 +88,27 @@ int link_length(const char *s)
     return 0;
 }
 
+bool link_is_picture(const char *s, int len)
+{
+    static const char *const ends[] = {".jpg", ".jpeg", ".png", ".gif"};
+    if (!str_ieqn(s, "http", 4) && !str_ieqn(s, "www.", 4))
+        return false;
+    int n = 0;
+    while (n < len && s[n] != '?' && s[n] != '#')
+        n++;
+    const char *host = strstr(s, "://");
+    host = host && host < s + n ? host + 3 : s;
+    if (!memchr(host, '/', s + n - host))
+        return false;
+    for (size_t i = 0; i < sizeof(ends) / sizeof(*ends); i++)
+    {
+        int k = strlen(ends[i]);
+        if (n > k && str_ieqn(s + n - k, ends[i], k))
+            return true;
+    }
+    return false;
+}
+
 int channel_length(const char *s)
 {
     if (*s != '#')

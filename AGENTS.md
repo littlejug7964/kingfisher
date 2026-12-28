@@ -57,6 +57,8 @@ make -C tests test_live # needs the soju and ergo servers described in test_live
 - Everything from the network is hostile: IRC lines, tags, nicknames, history, certificates. Check
   lengths and counts before copying, and handle truncated or missing fields. A bad message may be
   dropped, but never crash the client.
+- What loads without being asked for, such as previews, must use `REACH_PUBLIC`: other people choose those
+  addresses and could make the console talk to devices at home.
 - Don't use `assert` for bad input. It is only for mistakes in our own code.
 - Never weaken certificate checks: no skipped verification, ignored dates or automatic trust. The
   only ways round them are the fingerprint dialog and `dangerously_accept_invalid_certs`, both

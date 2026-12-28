@@ -46,6 +46,7 @@ void config_free(Config *c)
     free(c->wifi_password);
     free(c->theme);
     free(c->highlight_words);
+    free(c->preview_channels);
     memset(c, 0, sizeof(*c));
 }
 
@@ -223,6 +224,11 @@ static bool set_value(Config *c, char **k, int n, const Val *v)
         }
     }
     if (is(k[0], "updates") && is(k[1], "check")) { c->check_updates = v->num; return v->is_bool; }
+    if (is(k[0], "preview"))
+    {
+        if (is(k[1], "images")) { c->previews = v->num; return v->is_bool; }
+        if (is(k[1], "channels")) { str_set(&c->preview_channels, v->str); return v->is_str; }
+    }
     if (is(k[0], "notifications"))
     {
         if (is(k[1], "sound")) { c->sound = v->num; return v->is_bool; }
