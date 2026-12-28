@@ -616,7 +616,9 @@ static void picture_frame(void)
 {
     static char said[140];
     char t[140];
-    PictureState now = picture_tick(t, sizeof(t));
+    bool redraw = false;
+    PictureState now = picture_tick(t, sizeof(t), &redraw);
+    dirty_top |= redraw;
     if (now == pic_state && !strcmp(t, said))
         return;
     dirty_top |= now != pic_state;

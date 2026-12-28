@@ -3,6 +3,7 @@
 // made smaller straight from its colour planes: the picture in full size, three
 // bytes for each pixel, would not fit next to them on an old console.
 #include "decode.h"
+#include "gif.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,17 +88,15 @@ static bool is_png(const uint8_t *d, size_t n) { return n > 7 && !memcmp(d, "\x8
 
 const char *picture_check(const uint8_t *d, size_t n)
 {
-    if (is_jpeg(d, n) || is_png(d, n))
+    if (is_jpeg(d, n) || is_png(d, n) || gif_is(d, n))
         return NULL;
     if (n > 11 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WEBP", 4))
-        return "This is a WebP picture. Only JPEG and PNG can be shown";
-    if (n > 3 && !memcmp(d, "GIF8", 4))
-        return "This is a GIF. Only JPEG and PNG can be shown";
+        return "This is a WebP picture. Only JPEG, PNG and GIF can be shown";
     while (n && (*d == ' ' || *d == '\n' || *d == '\r' || *d == '\t' || *d >= 0x80))
         d++, n--;
     if (n && *d == '<')
         return "This link leads to a web page, not straight to a picture";
-    return "This is not a JPEG or PNG picture";
+    return "This is not a JPEG, PNG or GIF picture";
 }
 
 // ---------------------------------------------------------------- which way is up
@@ -301,6 +300,24 @@ static const char *png(stbi__context *s, int pixels, Picture *out)
     return error;
 }
 
+// The first frame
+static const char *gif(const uint8_t *data, size_t n, int pixels, Picture *out)
+{
+    int w, h;
+    if (!gif_size(data, n, &w, &h))
+        return "damaged";
+    // It can need room for two pictures
+    if (w > GIF_DOTS / h || (size_t)w * h * 6 > allowed)
+        return "outofmem";
+    Gif *g = gif_open(data, n);
+    if (!g)
+        return "outofmem";
+    const char *error = gif_next(g) ? shrink(gif_rgb(g), w, h, 3, pixels, out) : "damaged";
+    out->moves = !error && gif_next(g);
+    gif_close(g);
+    return error;
+}
+
 const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pixels, const volatile bool *stop, Picture *out)
 {
     const char *error = picture_check(data, n);
@@ -314,7 +331,8 @@ const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pix
     stbi_io_callbacks io = {source_read, source_skip, source_end};
     stbi__context s;
     stbi__start_callbacks(&s, &io, &from);
-    error = is_png(data, n) ? png(&s, pixels, out) : jpeg(&s, orientation(data, n), pixels, out);
+    error = gif_is(data, n) ? gif(data, n, pixels, out) : is_png(data, n) ? png(&s, pixels, out)
+            : jpeg(&s, orientation(data, n), pixels, out);
     if (!error && *stop)
         error = "Stopped";
     if (!error)

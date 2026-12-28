@@ -143,7 +143,7 @@ typedef enum { PICTURE_NONE, PICTURE_LOADING, PICTURE_DECODING, PICTURE_SHOWN, P
 bool picture_can(void);                 // false: this console has no memory for it, the rest does nothing
 void picture_open(const char *url);
 void picture_close(void);
-PictureState picture_tick(char *text, size_t size);     // every frame while open; text: what to say about it
+PictureState picture_tick(char *text, size_t size, bool *redraw);   // every frame while open; text: what to say about it
 bool picture_move(int dx, int dy);      // in pixels of the normal top screen. true: draw again
 bool picture_zoom(int dir);             // 1 in, -1 out, 0 the next step
 bool picture_draw(void);                // on the whole top screen; false while there is nothing to show

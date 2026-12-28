@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
-// JPEG and PNG pictures. Plain C, so that the tests can run it on a PC.
+// JPEG, PNG and GIF pictures. Plain C, so that the tests can run it on a PC.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define PICTURE_PIXELS 1500000          // enough to zoom in
+#define GIF_MOVES (640 * 480)                // pixels of the largest GIF that is played
 
 typedef struct
 {
     uint8_t *rgb;                       // from malloc, 3 bytes per pixel
     int w, h;                           // as it is here
     int full_w, full_h;                 // as it was sent
+    bool moves;                         // a GIF with more frames; this is the first
 } Picture;
 
 // What the first bytes say about a file. NULL: it can be decoded, else why not

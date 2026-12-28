@@ -37,7 +37,7 @@ static void draw_form(const UiView *v)
 bool picture_can(void) { return false; }
 void picture_open(const char *url) { (void)url; }
 void picture_close(void) {}
-PictureState picture_tick(char *text, size_t size) { (void)text; (void)size; return PICTURE_NONE; }
+PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)text; (void)size; (void)redraw; return PICTURE_NONE; }
 bool picture_move(int dx, int dy) { (void)dx; (void)dy; return false; }
 bool picture_zoom(int dir) { (void)dir; return false; }
 

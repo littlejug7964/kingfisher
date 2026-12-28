@@ -768,6 +768,11 @@ static void test_gif(void)
     CHECK(!gif_open(copy, sizeof(small_gif)));
     free(copy);
 
+    Picture p;
+    bool stop = false;
+    CHECK(!picture_decode(small_gif, sizeof(small_gif), 16 << 20, PICTURE_PIXELS, &stop, &p) && p.w == 4 && p.moves);
+    CHECK(p.rgb && p.rgb[0] == 0xFF && !p.rgb[1]);
+    free(p.rgb);
 }
 
 static void test_picture(void)

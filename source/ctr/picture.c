@@ -3,6 +3,7 @@
 // for, since whoever keeps it sees our address.
 #include "../ui/ui.h"
 #include "decode.h"
+#include "gif.h"
 #include "load.h"
 #include "screen.h"
 #include <stdio.h>
@@ -14,6 +15,11 @@
 
 static PictureState state;
 static Picture picture;                 // while loading it belongs to the worker
+static const u8 *dots;                  // of the picture or of the current frame
+
+static Gif *gif;                        // while it moves
+static u8 *gif_file;
+static uint32_t gif_next_at;
 
 static int zoom;                        // times larger than what fits
 static int at_x, at_y;                  // the middle of the screen, in the picture
@@ -33,6 +39,14 @@ static void drop(void)
 
 static const LoadJob job = {work, drop};
 
+static void still(void)
+{
+    gif_close(gif);
+    free(gif_file);
+    gif = NULL;
+    gif_file = NULL;
+}
+
 void picture_open(const char *url)
 {
     picture_close();
@@ -45,21 +59,52 @@ void picture_close(void)
     if (load.job == &job)
         load_close();
     if (state == PICTURE_SHOWN)
+    {
+        still();
         drop();
+    }
     state = PICTURE_NONE;
 }
 
 static void show(void)
 {
+    int size;
     state = PICTURE_SHOWN;
     zoom = 1;
     at_x = picture.w * ONE / 2;
     at_y = picture.h * ONE / 2;
-    load_close();
+    dots = picture.rgb;
+    gif_file = load_take(&size);
+    if (gif_is(gif_file, size) && picture.full_w * picture.full_h <= GIF_MOVES)
+        gif = gif_open(gif_file, size);
+    if (!gif)
+        still();
+    else if ((size = gif_next(gif)))
+        gif_next_at = plat_ticks_ms() + size;
 }
 
-PictureState picture_tick(char *t, size_t size)
+// true: there is a new frame
+static bool move_on(void)
 {
+    uint32_t now = plat_ticks_ms();
+    if (!gif || (int32_t)(now - gif_next_at) < 0)
+        return false;
+    int ms = gif_next(gif);
+    if (!ms)
+    {
+        gif_rewind(gif);
+        ms = gif_next(gif);
+    }
+    gif_next_at += ms;
+    if ((int32_t)(now - gif_next_at) > 0)
+        gif_next_at = now;              // too slow for it; no hurrying after it
+    dots = gif_rgb(gif);
+    return ms;
+}
+
+PictureState picture_tick(char *t, size_t size, bool *redraw)
+{
+    *redraw = state == PICTURE_SHOWN && move_on();
     if (state == PICTURE_LOADING || state == PICTURE_DECODING)
     {
         load_tick();
@@ -78,7 +123,10 @@ PictureState picture_tick(char *t, size_t size)
             else snprintf(t, size, "Loading: %d KB", (load.got + 1023) / 1024);
             break;
         case PICTURE_DECODING: str_copy(t, size, "Decoding..."); break;
-        case PICTURE_SHOWN: snprintf(t, size, "%d x %d pixels", picture.full_w, picture.full_h); break;
+        case PICTURE_SHOWN:
+            snprintf(t, size, "%d x %d pixels%s", picture.full_w, picture.full_h,
+                     picture.moves && !gif ? ".\nToo large to play, so this is the first frame" : "");
+            break;
         default: str_copy(t, size, load.error); break;
     }
     return state;
@@ -150,7 +198,7 @@ bool picture_draw(void)
             u1 = u1 <= u0 ? u0 + 1 : u1 > picture.w ? picture.w : u1;
             int n = (u1 - u0) * (y1 - y0);
             for (int v = y0; v < y1; v++)
-                for (const u8 *p = picture.rgb + (v * picture.w + u0) * 3, *e = p + (u1 - u0) * 3; p < e; p += 3)
+                for (const u8 *p = dots + (v * picture.w + u0) * 3, *e = p + (u1 - u0) * 3; p < e; p += 3)
                     r += p[0], g += p[1], b += p[2];
             u8 *o = row + x * 3;
             if (n > 1)
