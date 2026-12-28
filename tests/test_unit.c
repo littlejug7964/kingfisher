@@ -427,10 +427,25 @@ static void test_http(void)
     r = fetch(AT "/cut", 100000); CHECK(r.state == HTTP_FAILED && sink_n == 33000); EQ(r.error, "The connection was lost");
     r = fetch(AT "/loop", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The server sent us in circles");
     r = fetch(AT "/odd", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "That is not a web server");
-    r = fetch(AT "/nosize", 100000); CHECK(r.state == HTTP_FAILED);
+    r = fetch(AT "/nosize", 100000); CHECK(r.state == HTTP_DONE && r.size == 3 && sink_n == 3);
+    r = fetch(AT "/nosize", 2); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The file is too large");
     // Two redirects, the second to a long relative address, which this server does not have
     r = fetch(AT "/a", 100000); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The connection was lost");
     pages[2].path = signed_path; pages[2].answer = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc";
+    // In pieces, as pages made on the fly come
+    pages[0].path = "/pieces"; pages[0].answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                                 "3\r\nabc\r\nA;x=y\r\n0123456789\r\n0\r\n\r\n";
+    pages[1].path = "/bad"; pages[1].answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\nzz\r\n";
+    pages[3].path = "/short"; pages[3].answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc";
+    pages[3].body = 0; pages[3].cut = false;
+    pages[4].path = "/minus"; pages[4].answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-9\r\nabc";
+    pages[5].path = "/host"; pages[5].answer = "HTTP/1.1 301 Moved\r\nLocation: //127.0.0.1:8123/pieces\r\n\r\n";
+    r = fetch(AT "/pieces", 13); CHECK(r.state == HTTP_DONE && r.size == 13 && sink_n == 13);
+    r = fetch(AT "/pieces", 12); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The file is too large");
+    r = fetch(AT "/bad", 99); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The answer made no sense");
+    r = fetch(AT "/short", 99); CHECK(r.state == HTTP_FAILED); EQ(r.error, "The connection was lost");
+    r = fetch(AT "/minus", 99); CHECK(r.state == HTTP_FAILED && sink_n == 0);
+    r = fetch(AT "/host", 99); CHECK(r.state == HTTP_DONE && sink_n == 13);
     r = fetch("ftp://x/", 9); CHECK(r.state == HTTP_FAILED); EQ(r.error, "Bad address");
     r = fetch("https://x:99999/", 9); CHECK(r.state == HTTP_FAILED);
     r = fetch("http://127.0.0.1", 9); CHECK(r.state == HTTP_FAILED);

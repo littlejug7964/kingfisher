@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Just enough HTTP to download a file from GitHub: GET, redirects, one
-// connection per request. Polled every frame, never blocks.
+// Just enough HTTP to download a file: GET, redirects, one connection per
+// request. Polled every frame, never blocks.
 #include "core.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +17,8 @@ struct Http
     Conn *conn;
     char *url, *next;               // where we are, where we are sent
     bool tls, sent, body;
+    bool chunked;                   // comes in pieces, each with its size in front
+    int  piece;                     // what is left of this one
     int  redirects;
     int  limit;                     // refuse anything larger
     uint32_t heard;
@@ -59,7 +61,8 @@ static bool open_url(Http *h)
     if (*p != '/' || port < 1 || port > 65535)
         return false;
     h->tls = tls;
-    h->sent = h->body = false;
+    h->sent = h->body = h->chunked = false;
+    h->piece = 0;
     h->line_len = 0;
     h->info.status = 0;
     h->info.size = -1;
@@ -113,10 +116,10 @@ static void redirect(Http *h)
         return;
     }
     hang_up(h);
-    if (h->next[0] == '/')          // same server
+    if (h->next[0] == '/')          // same server, or with a second / only the same scheme
     {
         char *host = strstr(h->url, "://") + 3;
-        int n = strchr(host, '/') - h->url;
+        int n = h->next[1] == '/' ? host - 2 - h->url : strchr(host, '/') - h->url;
         char *full = malloc(n + strlen(h->next) + 1);
         if (!full)
             return;
@@ -143,12 +146,34 @@ static void header_done(Http *h)
         snprintf(t, sizeof(t), "The server answered with error %d", s);
         failed(h, t);
     }
-    else if (h->info.size < 0)
-        failed(h, "The server did not tell the size");
     else if (h->info.size > h->limit)
         failed(h, "The file is too large");
     else
+    {
         h->body = true;
+        if (h->chunked)
+            h->info.size = -1;
+    }
+}
+
+// The line in front of a piece: its size in hex
+static void piece_line(Http *h)
+{
+    char *end;
+    h->line[h->line_len] = 0;
+    long n = strtol(h->line, &end, 16);
+    if (end == h->line)
+    {
+        // An empty line ends the piece before
+        if (h->line_len && *end != '\r')
+            failed(h, "The answer made no sense");
+    }
+    else if (n < 0 || n > h->limit - h->info.got)
+        failed(h, "The file is too large");
+    else if (!n)
+        h->info.size = h->info.got;     // the last one
+    h->piece = n;
+    h->line_len = 0;
 }
 
 static void header_line(Http *h)
@@ -169,6 +194,8 @@ static void header_line(Http *h)
         long n = strtol(l + 15, NULL, 10);
         h->info.size = n < 0 || n > 0x7FFFFFF ? 0x7FFFFFF : n;
     }
+    else if (!strncasecmp(l, "Transfer-Encoding:", 18))
+        h->chunked = strstr(l + 18, "chunked");
     else if (!strncasecmp(l, "Location:", 9))
     {
         l += 9;
@@ -192,26 +219,42 @@ const HttpInfo *http_poll(Http *h, bool (*sink)(const char *data, int n))
         int n = net_read(h->conn, buf, sizeof(buf));
         if (n <= 0)
         {
-            if (state == NET_CLOSED)
+            if (state == NET_CLOSED && h->body && !h->chunked && h->info.size < 0)
+                h->info.size = h->info.got;     // the end is all it says
+            else if (state == NET_CLOSED)
                 failed(h, h->sent || !*why ? "The connection was lost" : why);
             else if (plat_ticks_ms() - h->heard > TIMEOUT_MS)
                 failed(h, "The server did not answer");
-            break;
+            if (h->info.size != h->info.got)
+                break;
         }
         h->heard = plat_ticks_ms();
         Conn *here = h->conn;
         for (int i = 0; i < n && h->info.state == HTTP_BUSY && h->conn == here; i++)
         {
-            if (h->body)
+            if (h->body && (!h->chunked || h->piece))
             {
-                int k = n - i, left = h->info.size - h->info.got;
+                int k = n - i, left = h->chunked ? h->piece : h->info.size < 0 ? k : h->info.size - h->info.got;
                 k = k < left ? k : left;
+                if (h->info.got + k > h->limit)
+                {
+                    failed(h, "The file is too large");
+                    break;
+                }
                 if (k && !sink(buf + i, k))
                     failed(h, "The file could not be saved");
                 h->info.got += k;
-                break;
+                if (!h->chunked)
+                    break;
+                h->piece -= k;
+                i += k - 1;
+                continue;
             }
-            if (buf[i] == '\n')
+            if (h->body && h->info.size >= 0)
+                break;
+            if (buf[i] == '\n' && h->body)
+                piece_line(h);
+            else if (buf[i] == '\n')
                 header_line(h);
             else if (h->line_len < (int)sizeof(h->line) - 1)
                 h->line[h->line_len++] = buf[i];
