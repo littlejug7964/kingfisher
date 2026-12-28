@@ -50,6 +50,7 @@ struct Conn
     int   port, fd;
     bool  tls, ssl_live, offered_session;
     CertCheck check;
+    Reach reach;
     uint32_t since;
     Ring  rx, tx;
     mbedtls_ssl_context ssl;
@@ -85,7 +86,7 @@ static int ring_peek(const Ring *r, const char **p)
 
 // ---------------------------------------------------------------- called by the UI thread
 
-Conn *net_open(const char *host, int port, bool tls, CertCheck check)
+Conn *net_open(const char *host, int port, bool tls, CertCheck check, Reach reach)
 {
     for (int i = 0; i < MAX_CONNS; i++)
     {
@@ -96,6 +97,7 @@ Conn *net_open(const char *host, int port, bool tls, CertCheck check)
         c->port = port;
         c->tls = tls;
         c->check = check;
+        c->reach = reach;
         c->fd = -1;
         c->step = ST_RESOLVE;
         c->state = NET_CONNECTING;
@@ -400,6 +402,19 @@ static void fail_connect(Conn *c, int err)
     }
 }
 
+#ifndef LOCAL_IS_PUBLIC                 // for tests with a server on the same computer
+#define LOCAL_IS_PUBLIC 0
+#endif
+
+static bool is_public(const struct sockaddr *a)
+{
+    if (LOCAL_IS_PUBLIC)
+        return true;
+    if (a->sa_family == AF_INET)
+        return ip_is_public((const u8 *)&((const struct sockaddr_in *)a)->sin_addr);
+    return false;                       // neither console has IPv6
+}
+
 static void step_resolve(Conn *c)
 {
     char port[8];
@@ -419,6 +434,12 @@ static void step_resolve(Conn *c)
             fail(c, NULL);
             return;
         }
+    }
+    if (c->reach == REACH_PUBLIC && !is_public(res->ai_addr))
+    {
+        freeaddrinfo(res);
+        fail(c, "this address is in the local network");
+        return;
     }
     c->fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (c->fd < 0)

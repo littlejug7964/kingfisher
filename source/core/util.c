@@ -35,6 +35,12 @@ void str_copy(char *dst, size_t size, const char *s)
 
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
+bool ip_is_public(const uint8_t a[4])
+{
+    return !(a[0] == 0 || a[0] == 10 || a[0] == 127 || a[0] >= 224 || (a[0] == 100 && a[1] >> 6 == 1)
+             || (a[0] == 169 && a[1] == 254) || (a[0] == 172 && a[1] >> 4 == 1) || (a[0] == 192 && a[1] == 168));
+}
+
 int str_icmp(const char *a, const char *b)
 {
     while (*a && lower((uint8_t)*a) == lower((uint8_t)*b))

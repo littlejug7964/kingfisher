@@ -240,7 +240,7 @@ void server_remove(Server *s)
 static void start_connection(Server *s)
 {
     ServerConf *c = s->conf;
-    s->conn = net_open(c->host, c->port, c->use_tls, c->accept_invalid_certs ? CERT_ANY : CERT_ASK);
+    s->conn = net_open(c->host, c->port, c->use_tls, c->accept_invalid_certs ? CERT_ANY : CERT_ASK, REACH_ALL);
     if (!s->conn)
     {
         note(s, MSG_ERROR, "Too many connections. Use /disconnect on another network, then /connect here.");

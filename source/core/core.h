@@ -17,6 +17,7 @@ bool  str_ieq(const char *a, const char *b);
 bool  str_ieqn(const char *a, const char *b, size_t n);
 int   link_length(const char *s);                   // of the web or chat address that s starts with, or 0
 int   channel_length(const char *s);                // the same for a #channel
+bool  ip_is_public(const uint8_t ip[4]);            // false: at home, or not a single computer
 int   str_icmp(const char *a, const char *b);
 int   utf8_decode(const char *s, uint32_t *cp);     // bytes used, >=1 unless '\0'
 int   utf8_encode(uint32_t cp, char out[4]);
@@ -119,7 +120,13 @@ typedef enum
     CERT_STRICT,                // must be valid; never asks and ignores what was trusted by hand
 } CertCheck;
 
-Conn    *net_open(const char *host, int port, bool tls, CertCheck check);   // NULL: no slot
+typedef enum
+{
+    REACH_ALL,
+    REACH_PUBLIC,               // nothing in the local network
+} Reach;
+
+Conn    *net_open(const char *host, int port, bool tls, CertCheck check, Reach reach);  // NULL: no slot
 NetState net_state(Conn *c, const char **detail);
 int      net_read(Conn *c, char *buf, int size);    // 0: nothing right now
 bool     net_write(Conn *c, const char *buf, int len);
@@ -366,7 +373,7 @@ typedef struct
     char error[120];
 } HttpInfo;
 typedef struct Http Http;
-Http   *http_get(const char *url, int limit);       // NULL: no memory
+Http   *http_get(const char *url, int limit, Reach reach);      // NULL: no memory
 const HttpInfo *http_poll(Http *h, bool (*sink)(const char *data, int n));  // sink: false stops
 void    http_free(Http *h);
 

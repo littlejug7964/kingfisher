@@ -120,7 +120,7 @@ int main(int argc, char **argv)
     app_load_servers();
     app_set_link(true);
 
-    alice.c = net_open("127.0.0.1", 6667, false, CERT_ASK);
+    alice.c = net_open("127.0.0.1", 6667, false, CERT_ASK, REACH_ALL);
     raw(&alice, "CAP REQ :message-tags echo-message server-time batch draft/multiline");
     raw(&alice, "NICK alice");
     raw(&alice, "USER a 0 * :Alice");
@@ -175,7 +175,7 @@ int main(int argc, char **argv)
     STEP("typing indicator", !strcmp(app.active->typing[0], "alice"));
 
     // Another client of the same bouncer account
-    phone.c = net_open("127.0.0.1", 6668, false, CERT_ASK);
+    phone.c = net_open("127.0.0.1", 6668, false, CERT_ASK, REACH_ALL);
     raw(&phone, "CAP REQ :draft/read-marker");
     raw(&phone, "PASS bouncerpass");
     raw(&phone, "NICK robin");

@@ -16,9 +16,9 @@ int net_trace;
 int notify_count;
 int test_tz_min;
 
-Conn *net_open(const char *host, int port, bool tls, CertCheck check)
+Conn *net_open(const char *host, int port, bool tls, CertCheck check, Reach reach)
 {
-    (void)tls; (void)check;
+    (void)tls; (void)reach; (void)check;
     char p[8];
     snprintf(p, sizeof(p), "%d", port);
     struct addrinfo h = {.ai_socktype = SOCK_STREAM}, *r;

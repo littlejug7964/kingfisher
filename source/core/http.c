@@ -16,6 +16,7 @@ struct Http
     HttpInfo info;                  // first: callers see this
     Conn *conn;
     char *url, *next;               // where we are, where we are sent
+    Reach reach;
     bool tls, sent, body;
     bool chunked;                   // comes in pieces, each with its size in front
     int  piece;                     // what is left of this one
@@ -67,18 +68,19 @@ static bool open_url(Http *h)
     h->info.status = 0;
     h->info.size = -1;
     h->heard = plat_ticks_ms();
-    h->conn = net_open(host, port, tls, CERT_STRICT);
+    h->conn = net_open(host, port, tls, CERT_STRICT, h->reach);
     if (!h->conn)
         failed(h, "Too many connections are open");
     return true;
 }
 
-Http *http_get(const char *url, int limit)
+Http *http_get(const char *url, int limit, Reach reach)
 {
     Http *h = calloc(1, sizeof(*h));
     if (!h)
         return NULL;
     h->limit = limit;
+    h->reach = reach;
     h->url = kf_strdup(url);
     if (!open_url(h))
         failed(h, "Bad address");

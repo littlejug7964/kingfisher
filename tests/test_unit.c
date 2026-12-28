@@ -71,6 +71,15 @@ static void test_links(void)
     CHECK(channel_length(big) == 0);
 }
 
+static void test_public(void)
+{
+    static const uint8_t home[][4] = {{0, 0, 0, 0}, {10, 1, 2, 3}, {127, 0, 0, 1}, {100, 64, 0, 1}, {100, 127, 9, 9}, {169, 254, 1, 1},
+                                      {172, 16, 0, 1}, {172, 31, 255, 1}, {192, 168, 1, 1}, {224, 0, 0, 1}, {255, 255, 255, 255}};
+    static const uint8_t out[][4] = {{1, 1, 1, 1}, {100, 63, 0, 1}, {100, 128, 0, 1}, {172, 15, 0, 1}, {172, 32, 0, 1}, {192, 167, 1, 1}, {223, 1, 1, 1}};
+    for (size_t i = 0; i < sizeof(home) / 4; i++) CHECK(!ip_is_public(home[i]));
+    for (size_t i = 0; i < sizeof(out) / 4; i++) CHECK(ip_is_public(out[i]));
+}
+
 static void test_config(void)
 {
     static const char src[] =
@@ -372,7 +381,7 @@ static bool sink(const char *d, int n) { sha256_add(&sink_sum, d, n); sink_n += 
 
 static HttpInfo fetch(const char *url, int limit)
 {
-    Http *h = http_get(url, limit);
+    Http *h = http_get(url, limit, REACH_ALL);
     const HttpInfo *i;
     sink_n = 0;
     sha256_init(&sink_sum);
@@ -768,7 +777,7 @@ int main(void)
     signal(SIGPIPE, SIG_IGN);
     app_init();
     test_parse(); test_util();
-    test_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
+    test_links(); test_public(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
     test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;

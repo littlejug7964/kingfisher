@@ -113,7 +113,7 @@ void picture_open(const char *url)
         return;
     sprintf(t, "%s%s", strstr(url, "://") ? "" : "https://", url);
     t[strcspn(t, "#")] = 0;
-    http = http_get(t, MAX_FILE);
+    http = http_get(t, MAX_FILE, REACH_ALL);
     free(t);
     if (!http)
         failed("Not enough memory");

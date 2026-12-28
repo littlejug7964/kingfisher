@@ -64,7 +64,7 @@ void update_check(bool asked)
     memset(&update, 0, sizeof(update));
     update.asked = asked;
     update.state = UP_CHECKING;
-    http = http_get(UPDATE_URL "update.txt", sizeof(text) - 1);
+    http = http_get(UPDATE_URL "update.txt", sizeof(text) - 1, REACH_ALL);
     if (!http)
         finish(UP_FAILED, "Not enough memory");
     app.revision++;
@@ -176,7 +176,7 @@ void update_download(void)
         return;
     }
     snprintf(url, sizeof(url), UPDATE_URL "kingfisher.%s", plat_update_kind());
-    http = http_get(url, update.size);
+    http = http_get(url, update.size, REACH_ALL);
     update.state = UP_LOADING;
     if (!http)
     {

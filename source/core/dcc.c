@@ -212,7 +212,7 @@ void dcc_answer(bool yes)
     second_got = confirmed = 0;
     if (!plat_file_open(dcc.name, sizeof(dcc.name)))
         finish("the file could not be created on the SD card");
-    else if (!(conn = net_open(dcc.host, dcc.port, false, CERT_STRICT)))
+    else if (!(conn = net_open(dcc.host, dcc.port, false, CERT_STRICT, REACH_ALL)))
         finish("too many connections");
 }
 
