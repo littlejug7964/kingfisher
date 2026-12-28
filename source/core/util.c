@@ -56,6 +56,46 @@ bool str_ieqn(const char *a, const char *b, size_t n)
     return true;
 }
 
+// Up to the first of these or a space, without the punctuation of the sentence around it
+static int word_length(const char *s, const char *stop)
+{
+    int n = 0, open = 0;
+    for (; (unsigned char)s[n] > ' ' && !strchr(stop, s[n]); n++)
+        open += s[n] == '(';
+    while (n && (strchr(".,;:!?'", s[n - 1]) || (s[n - 1] == ')' && !open)))
+        n--;
+    return n;
+}
+
+int link_length(const char *s)
+{
+    static const char *const start[] = {"http://", "https://", "irc://", "ircs://", "gemini://", "www."};
+    for (size_t i = 0; i < sizeof(start) / sizeof(*start); i++)
+    {
+        int n = strlen(start[i]);
+        if (str_ieqn(s, start[i], n))
+        {
+            int len = word_length(s, "<>\"");
+            return len > n ? len : 0;
+        }
+    }
+    return 0;
+}
+
+int channel_length(const char *s)
+{
+    if (*s != '#')
+        return 0;
+    int n = word_length(s, "<>\",");
+    // "#12" is a number, not a channel
+    bool name = false;
+    for (int i = 1; i < n; i++)
+        name |= (s[i] | 32) >= 'a' && (s[i] | 32) <= 'z';
+    for (int i = 1; i < n; i++)
+        name |= (unsigned char)s[i] >= 0x80;
+    return name && n <= 64 ? n : 0;
+}
+
 int utf8_decode(const char *str, uint32_t *cp)
 {
     const uint8_t *s = (const uint8_t *)str;

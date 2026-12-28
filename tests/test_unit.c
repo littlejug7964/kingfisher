@@ -51,6 +51,25 @@ static void test_util(void)
     char fffd[] = "\xEF\xBF\xBD" "x"; utf8_sanitize(fffd); EQ(fffd, "\xEF\xBF\xBD" "x");
 }
 
+static void test_links(void)
+{
+    CHECK(link_length("https://a.org/b?c=1 and") == 19);
+    CHECK(link_length("HTTP://a.org") == 12);
+    CHECK(link_length("https://a.org/b).") == 15);
+    CHECK(link_length("https://a.org/b_(c), so") == 19);
+    CHECK(link_length("https://a.org>") == 13);
+    CHECK(link_length("www.a.org\x02") == 9);
+    CHECK(link_length("https://") == 0 && link_length("www...") == 0 && link_length("a.org") == 0 && link_length("") == 0);
+    CHECK(channel_length("#nds, #3ds") == 4);
+    CHECK(channel_length("##c++!") == 5);
+    CHECK(channel_length("#3ds") == 4);
+    CHECK(channel_length("#\xC3\xA9t\xC3\xA9 x") == 6);
+    CHECK(channel_length("#12") == 0 && channel_length("#") == 0 && channel_length("nds") == 0 && channel_length("") == 0);
+    char big[200] = "#";
+    memset(big + 1, 'a', 150);
+    CHECK(channel_length(big) == 0);
+}
+
 static void test_config(void)
 {
     static const char src[] =
@@ -658,7 +677,8 @@ int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
     app_init();
-    test_parse(); test_util(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
+    test_parse(); test_util();
+    test_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
     test_http(); test_update(); test_keys(); test_dcc(); test_closed();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;

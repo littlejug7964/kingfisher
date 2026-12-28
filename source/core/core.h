@@ -15,6 +15,8 @@ void  str_set(char **dst, const char *s);           // free + dup (s may be NULL
 void  str_copy(char *dst, size_t size, const char *s); // truncates on UTF-8 edge
 bool  str_ieq(const char *a, const char *b);
 bool  str_ieqn(const char *a, const char *b, size_t n);
+int   link_length(const char *s);                   // of the web or chat address that s starts with, or 0
+int   channel_length(const char *s);                // the same for a #channel
 int   str_icmp(const char *a, const char *b);
 int   utf8_decode(const char *s, uint32_t *cp);     // bytes used, >=1 unless '\0'
 int   utf8_encode(uint32_t cp, char out[4]);
