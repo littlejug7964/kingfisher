@@ -776,14 +776,14 @@ static void test_picture(void)
     size_t room = 16 << 20;
     bool stop = false;
     Picture p;
-    CHECK(!picture_decode(small_jpg, sizeof(small_jpg), room, &stop, &p) && p.w == 8 && p.h == 16 && p.full_w == 8 && p.full_h == 16);
+    CHECK(!picture_decode(small_jpg, sizeof(small_jpg), room, PICTURE_PIXELS, &stop, &p) && p.w == 8 && p.h == 16 && p.full_w == 8 && p.full_h == 16);
     if (p.rgb)
     {
         const uint8_t *top = p.rgb + (2 * 8 + 4) * 3, *low = p.rgb + (13 * 8 + 4) * 3;
         CHECK(top[0] > 150 && top[2] < 60 && low[0] < 60 && low[2] > 150);
     }
     free(p.rgb);
-    CHECK(!picture_decode(small_png, sizeof(small_png), room, &stop, &p) && p.w == 2 && p.h == 1);
+    CHECK(!picture_decode(small_png, sizeof(small_png), room, PICTURE_PIXELS, &stop, &p) && p.w == 2 && p.h == 1);
     CHECK(p.rgb && !memcmp(p.rgb, "\x0A\x14\x1E\x90\x90\x90", 6));
     free(p.rgb);
 
@@ -797,13 +797,13 @@ static void test_picture(void)
         {
             copy = malloc(i);           // exact, so that reading past the end is noticed
             memcpy(copy, from, i);
-            picture_decode(copy, i, room, &stop, &p);
+            picture_decode(copy, i, room, PICTURE_PIXELS, &stop, &p);
             free(p.rgb);
             free(copy);
             copy = malloc(n);
             memcpy(copy, from, n);
             copy[i] ^= 0xFF;
-            picture_decode(copy, n, room, &stop, &p);
+            picture_decode(copy, n, room, PICTURE_PIXELS, &stop, &p);
             free(p.rgb);
             free(copy);
         }
@@ -814,13 +814,13 @@ static void test_picture(void)
     copy = malloc(sizeof(small_png));
     memcpy(copy, small_png, sizeof(small_png));
     copy[18] = copy[22] = 0x40;
-    const char *why = picture_decode(copy, sizeof(small_png), room, &stop, &p);
+    const char *why = picture_decode(copy, sizeof(small_png), room, PICTURE_PIXELS, &stop, &p);
     CHECK(why && !p.rgb);
     free(copy);
-    why = picture_decode(small_jpg, sizeof(small_jpg), PICTURE_PIXELS * 3 + 100, &stop, &p); CHECK(why); EQ(why ? why : "", large);
-    why = picture_decode(small_png, sizeof(small_png), PICTURE_PIXELS * 3 + 10, &stop, &p); CHECK(why); EQ(why ? why : "", large);
+    why = picture_decode(small_jpg, sizeof(small_jpg), PICTURE_PIXELS * 3 + 100, PICTURE_PIXELS, &stop, &p); CHECK(why); EQ(why ? why : "", large);
+    why = picture_decode(small_png, sizeof(small_png), PICTURE_PIXELS * 3 + 10, PICTURE_PIXELS, &stop, &p); CHECK(why); EQ(why ? why : "", large);
     stop = true;
-    CHECK(picture_decode(small_jpg, sizeof(small_jpg), room, &stop, &p) && !p.rgb);
+    CHECK(picture_decode(small_jpg, sizeof(small_jpg), room, PICTURE_PIXELS, &stop, &p) && !p.rgb);
     CHECK(!strncmp(picture_check((const uint8_t *)"\n<!doctype html>", 16), "This link leads to a web page", 29));
     CHECK(!strncmp(picture_check((const uint8_t *)"RIFF1234WEBPVP8", 15), "This is a WebP", 14));
     CHECK(picture_check((const uint8_t *)"", 0) != NULL);

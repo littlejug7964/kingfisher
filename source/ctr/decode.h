@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PICTURE_PIXELS 1500000          // larger ones are made smaller while decoding
+#define PICTURE_PIXELS 1500000          // enough to zoom in
 
 typedef struct
 {
@@ -16,5 +16,5 @@ typedef struct
 
 // What the first bytes say about a file. NULL: it can be decoded, else why not
 const char *picture_check(const uint8_t *data, size_t n);
-// Uses at most memory bytes. *stop can be set from outside to give up soon. NULL: done, else why not
-const char *picture_decode(const uint8_t *data, size_t n, size_t memory, const volatile bool *stop, Picture *out);
+// Uses at most memory bytes, and makes what has more than pixels smaller while decoding. *stop can be set from outside to give up soon. NULL: done, else why not
+const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pixels, const volatile bool *stop, Picture *out);

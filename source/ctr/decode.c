@@ -178,10 +178,10 @@ static void sink_put(const Sink *s, int x, int y, int r, int g, int b)
     p[0] = r, p[1] = g, p[2] = b;
 }
 
-static int smaller_by(int w, int h)
+static int smaller_by(int w, int h, int pixels)
 {
     int by = 1;
-    while ((int64_t)((w + by - 1) / by) * ((h + by - 1) / by) > PICTURE_PIXELS)
+    while ((int64_t)((w + by - 1) / by) * ((h + by - 1) / by) > pixels)
         by++;
     return by;
 }
@@ -206,7 +206,7 @@ static int plane_mean(const stbi__jpeg *j, int k, int x, int y, int by)
     return sum / ((x1 - x0 + 1) * (y1 - y0 + 1));
 }
 
-static const char *jpeg(stbi__context *s, int turn, Picture *out)
+static const char *jpeg(stbi__context *s, int turn, int pixels, Picture *out)
 {
     const char *error = NULL;
     Sink sink;
@@ -220,7 +220,7 @@ static const char *jpeg(stbi__context *s, int turn, Picture *out)
         error = stbi_failure_reason();
     else
     {
-        int w = s->img_x, h = s->img_y, n = s->img_n, by = smaller_by(w, h);
+        int w = s->img_x, h = s->img_y, n = s->img_n, by = smaller_by(w, h, pixels);
         // The same rules as in load_jpeg_image()
         bool rgb = n == 3 && (j->rgb == 3 || (j->app14_color_transform == 0 && !j->jfif));
         bool cmyk = n == 4 && j->app14_color_transform == 0, ycck = n == 4 && j->app14_color_transform == 2;
@@ -254,7 +254,32 @@ static const char *jpeg(stbi__context *s, int turn, Picture *out)
     return error;
 }
 
-static const char *png(stbi__context *s, Picture *out)
+// From n bytes per pixel, all in memory
+static const char *shrink(const uint8_t *in, int w, int h, int n, int pixels, Picture *out)
+{
+    int by = smaller_by(w, h, pixels);
+    Sink sink;
+    if (!sink_open(&sink, out, w, h, by, 1))
+        return "outofmem";
+    for (int y = 0; y < sink.h; y++)
+        for (int x = 0; x < sink.w; x++)
+        {
+            int sum[3] = {0}, dots = 0;
+            for (int v = y * by; v < h && v < (y + 1) * by; v++)
+                for (int u = x * by; u < w && u < (x + 1) * by; u++, dots++)
+                {
+                    const uint8_t *p = in + ((size_t)v * w + u) * n;
+                    int a = n == 2 ? p[1] : n == 4 ? p[3] : 255;
+                    // Grey behind what is transparent: both black and white drawings stay visible
+                    for (int k = 0; k < 3; k++)
+                        sum[k] += (p[n < 3 ? 0 : k] * a + 0x90 * (255 - a)) / 255;
+                }
+            sink_put(&sink, x, y, sum[0] / dots, sum[1] / dots, sum[2] / dots);
+        }
+    return NULL;
+}
+
+static const char *png(stbi__context *s, int pixels, Picture *out)
 {
     int w, h, n;
     stbi__result_info info;
@@ -271,46 +296,25 @@ static const char *png(stbi__context *s, Picture *out)
             in[i] = v >> 8;
         }
     }
-    int by = smaller_by(w, h);
-    Sink sink;
-    if (!sink_open(&sink, out, w, h, by, 1))
-    {
-        limited_free(in);
-        return "outofmem";
-    }
-    for (int y = 0; y < sink.h; y++)
-        for (int x = 0; x < sink.w; x++)
-        {
-            int sum[3] = {0}, dots = 0;
-            for (int v = y * by; v < h && v < (y + 1) * by; v++)
-                for (int u = x * by; u < w && u < (x + 1) * by; u++, dots++)
-                {
-                    const uint8_t *p = in + ((size_t)v * w + u) * n;
-                    int a = n == 2 ? p[1] : n == 4 ? p[3] : 255;
-                    // Grey behind what is transparent: both black and white drawings stay visible
-                    for (int k = 0; k < 3; k++)
-                        sum[k] += (p[n < 3 ? 0 : k] * a + 0x90 * (255 - a)) / 255;
-                }
-            sink_put(&sink, x, y, sum[0] / dots, sum[1] / dots, sum[2] / dots);
-        }
+    const char *error = shrink(in, w, h, n, pixels, out);
     limited_free(in);
-    return NULL;
+    return error;
 }
 
-const char *picture_decode(const uint8_t *data, size_t n, size_t memory, const volatile bool *stop, Picture *out)
+const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pixels, const volatile bool *stop, Picture *out)
 {
     const char *error = picture_check(data, n);
     memset(out, 0, sizeof(*out));
     if (error)
         return error;
     // What comes out is not taken from the limited memory
-    size_t result = PICTURE_PIXELS * 3;
+    size_t result = pixels * 3;
     allowed = memory > result ? memory - result : 0;
     Source from = {data, n, stop};
     stbi_io_callbacks io = {source_read, source_skip, source_end};
     stbi__context s;
     stbi__start_callbacks(&s, &io, &from);
-    error = is_png(data, n) ? png(&s, out) : jpeg(&s, orientation(data, n), out);
+    error = is_png(data, n) ? png(&s, pixels, out) : jpeg(&s, orientation(data, n), pixels, out);
     if (!error && *stop)
         error = "Stopped";
     if (!error)

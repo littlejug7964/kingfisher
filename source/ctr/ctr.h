@@ -9,5 +9,5 @@ void ctr_wifi_hold(bool hold);          // keeps the Wi-Fi while the lid is clos
 void ctr_link_tick(void);
 Result ctr_open_briefly(Result (*init)(void));
 void ctr_update_init(int argc, char **argv);
-void ctr_picture_end(void);
+void ctr_load_end(void);
 extern bool ctr_quit;           // leave the main loop

@@ -2,207 +2,84 @@
 // Shows a picture from the web on the top screen. It is fetched only when asked
 // for, since whoever keeps it sees our address.
 #include "../ui/ui.h"
-#include "ctr.h"
 #include "decode.h"
+#include "load.h"
 #include "screen.h"
-#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define MAX_FILE   (ctr_new ? 24 << 20 : 10 << 20)
-#define KEEP_FREE  (6 << 20)            // for chats and TLS while decoding
-#define PATIENCE_MS 60000               // for one that was made to take forever
 #define ONE        4096                 // fixed point
 
-// Drawing needs little of the memory that only the GPU can use; libctru would set half aside
-u32 __ctru_linear_heap_size = 8 << 20;
-extern u32 __ctru_heap_size;
-
 static PictureState state;
-static char error[120];
-static Http *http;
-static const HttpInfo *info;            // NULL until the first look
-static u8 *file;
-static int file_len, file_room;
-
-static Thread worker;                   // decodes; owns file and picture until done
-static volatile bool stop, done;
-static const char *result;
-static Picture picture;
-static size_t memory;
-static uint32_t since;
+static Picture picture;                 // while loading it belongs to the worker
 
 static int zoom;                        // times larger than what fits
 static int at_x, at_y;                  // the middle of the screen, in the picture
 
 bool picture_can(void) { return true; }
 
-static void clear(void)
+static const char *work(const u8 *file, int size, size_t memory, const volatile bool *stop)
 {
-    free(file);
+    return picture_decode(file, size, memory, PICTURE_PIXELS, stop, &picture);
+}
+
+static void drop(void)
+{
     free(picture.rgb);
-    file = NULL;
-    file_len = file_room = 0;
     memset(&picture, 0, sizeof(picture));
 }
 
-static void failed(const char *why)
-{
-    if (why != error)
-        str_copy(error, sizeof(error), why);
-    http_free(http);
-    http = NULL;
-    clear();
-    state = PICTURE_FAILED;
-}
-
-static bool take(const char *data, int n)
-{
-    const char *why = NULL;
-    if (!file_len && (why = picture_check((const u8 *)data, n)) && n >= 12)
-    {
-        str_copy(error, sizeof(error), why);
-        return false;
-    }
-    if (file_len + n > file_room)
-    {
-        int room = info && info->size > 0 ? info->size : file_room * 2;
-        if (room < file_len + n)
-            room = file_len + n + 0x10000;
-        u8 *p = realloc(file, room);
-        if (!p)
-        {
-            str_copy(error, sizeof(error), "Not enough memory");
-            return false;
-        }
-        file = p;
-        file_room = room;
-    }
-    memcpy(file + file_len, data, n);
-    file_len += n;
-    return true;
-}
-
-static void work(void *arg)
-{
-    result = picture_decode(file, file_len, memory, &stop, &picture);
-    done = true;
-}
-
-// true: the decoder is not running any more
-static bool worker_gone(void)
-{
-    if (!worker)
-        return true;
-    if (!done)
-        return false;
-    threadJoin(worker, U64_MAX);
-    threadFree(worker);
-    worker = NULL;
-    return true;
-}
+static const LoadJob job = {work, drop};
 
 void picture_open(const char *url)
 {
     picture_close();
-    error[0] = 0;
-    info = NULL;
-    char *t = malloc(strlen(url) + 10);
-    if (!t)
-        return;
-    sprintf(t, "%s%s", strstr(url, "://") ? "" : "https://", url);
-    t[strcspn(t, "#")] = 0;
-    http = http_get(t, MAX_FILE, REACH_ALL);
-    free(t);
-    if (!http)
-        failed("Not enough memory");
-    else
-        state = PICTURE_LOADING;
+    state = PICTURE_LOADING;
+    load_open(url, MAX_FILE, REACH_ALL, &job);
 }
 
 void picture_close(void)
 {
-    stop = true;                        // soon; until then its memory stays
-    http_free(http);
-    http = NULL;
+    if (load.job == &job)
+        load_close();
+    if (state == PICTURE_SHOWN)
+        drop();
     state = PICTURE_NONE;
-    if (worker_gone())
-        clear();
 }
 
-void ctr_picture_end(void)
+static void show(void)
 {
-    picture_close();
-    if (worker)
-        threadJoin(worker, U64_MAX);
-}
-
-static void decode(void)
-{
-    struct mallinfo m = mallinfo();
-    size_t left = __ctru_heap_size - m.uordblks;
-    memory = left > KEEP_FREE ? left - KEEP_FREE : 0;
-    stop = done = false;
-    since = plat_ticks_ms();
-    s32 prio = 0x30;
-    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-    // Behind drawing and the network
-    worker = threadCreate(work, NULL, 64 * 1024, prio + 2, -2, false);
-    if (!worker)
-        failed("Not enough memory");
-    else
-        state = PICTURE_DECODING;
+    state = PICTURE_SHOWN;
+    zoom = 1;
+    at_x = picture.w * ONE / 2;
+    at_y = picture.h * ONE / 2;
+    load_close();
 }
 
 PictureState picture_tick(char *t, size_t size)
 {
-    if (state == PICTURE_LOADING && worker_gone())      // an earlier one may still be stopping
+    if (state == PICTURE_LOADING || state == PICTURE_DECODING)
     {
-        if (stop)
-            clear();
-        stop = false;
-        info = http_poll(http, take);
-        if (info->state == HTTP_FAILED)
-            failed(error[0] ? error : info->error);
-        else if (info->state == HTTP_DONE)
-        {
-            http_free(http);
-            http = NULL;
-            decode();
-        }
+        load_tick();
+        if (load.state == LOAD_WORKING)
+            state = PICTURE_DECODING;
+        else if (load.state == LOAD_DONE)
+            show();
+        else if (load.state == LOAD_FAILED)
+            state = PICTURE_FAILED;
     }
-    if (state == PICTURE_DECODING)
-    {
-        if (plat_ticks_ms() - since > PATIENCE_MS)
-            stop = true;
-        if (worker_gone())
-        {
-            free(file);
-            file = NULL;
-            file_len = file_room = 0;
-            if (result)
-                failed(result);
-            else
-            {
-                state = PICTURE_SHOWN;
-                zoom = 1;
-                at_x = picture.w * ONE / 2;
-                at_y = picture.h * ONE / 2;
-            }
-        }
-    }
-    int kb = (file_len + 1023) / 1024;
     switch (state)
     {
         case PICTURE_LOADING:
-            if (!http || !info || !file_len) str_copy(t, size, "Connecting...");
-            else if (info->size > 0) snprintf(t, size, "Loading: %d%% of %d KB", (int)((int64_t)file_len * 100 / info->size), (info->size + 1023) / 1024);
-            else snprintf(t, size, "Loading: %d KB", kb);
+            if (!load.got) str_copy(t, size, "Connecting...");
+            else if (load.size > 0) snprintf(t, size, "Loading: %d%% of %d KB", (int)((int64_t)load.got * 100 / load.size), (load.size + 1023) / 1024);
+            else snprintf(t, size, "Loading: %d KB", (load.got + 1023) / 1024);
             break;
         case PICTURE_DECODING: str_copy(t, size, "Decoding..."); break;
         case PICTURE_SHOWN: snprintf(t, size, "%d x %d pixels", picture.full_w, picture.full_h); break;
-        default: str_copy(t, size, error); break;
+        default: str_copy(t, size, load.error); break;
     }
     return state;
 }
