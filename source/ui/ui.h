@@ -111,7 +111,7 @@ void app_clock_tick(void);              // every frame
 // ---------------------------------------------------------------- ui.c
 
 typedef enum { TAB_CHAT, TAB_BUFFERS, TAB_USERS, TAB_MENU } Tab;
-typedef enum { MODE_NORMAL, MODE_FORM, MODE_WIFI, MODE_DIALOG, MODE_LIST } Mode;
+typedef enum { MODE_NORMAL, MODE_FORM, MODE_WIFI, MODE_DIALOG, MODE_LIST, MODE_PICTURE } Mode;
 typedef enum { F_TEXT, F_SECRET, F_BOOL, F_NUMBER } FieldType;
 typedef struct { const char *label; FieldType type; char value[200]; } Field;
 
@@ -136,3 +136,14 @@ void ui_plain(const char *in, char *out, size_t size);  // without formatting co
 void ui_wrapped(const Font *f, int x, int y, int cols, const char *s, Color c);
 void ui_buffer_row(const Font *f, int x0, int y, int w, int h, Buffer *b);
 void ui_beep(void);
+
+// ---------------------------------------------------------------- pictures from the web (3DS: picture.c)
+
+typedef enum { PICTURE_NONE, PICTURE_LOADING, PICTURE_DECODING, PICTURE_SHOWN, PICTURE_FAILED } PictureState;
+bool picture_can(void);                 // false: this console has no memory for it, the rest does nothing
+void picture_open(const char *url);
+void picture_close(void);
+PictureState picture_tick(char *text, size_t size);     // every frame while open; text: what to say about it
+bool picture_move(int dx, int dy);      // in pixels of the normal top screen. true: draw again
+bool picture_zoom(int dir);             // 1 in, -1 out, 0 the next step
+bool picture_draw(void);                // on the whole top screen; false while there is nothing to show

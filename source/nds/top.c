@@ -33,6 +33,14 @@ static void draw_form(const UiView *v)
     ui_wrapped(font_ui, 6, 167, 41, v->form_hint, theme.dim);
 }
 
+// Too little memory for pictures here
+bool picture_can(void) { return false; }
+void picture_open(const char *url) { (void)url; }
+void picture_close(void) {}
+PictureState picture_tick(char *text, size_t size) { (void)text; (void)size; return PICTURE_NONE; }
+bool picture_move(int dx, int dy) { (void)dx; (void)dy; return false; }
+bool picture_zoom(int dir) { (void)dir; return false; }
+
 void ui_draw_top(void)
 {
     UiView v;

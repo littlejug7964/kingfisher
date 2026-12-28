@@ -114,7 +114,9 @@ Understand and retest these before touching them:
 - **`source/ctr/cia.rsf`** lists every system service the installed version may use. When 3DS code
   starts using another one, add it there: the `.3dsx` and emulators work without it, a real console
   doesn't. Never change its `UniqueId`.
-- **On 3DS exit** the network thread must have stopped before sockets and memory go away.
+- **`__ctru_linear_heap_size`** in `source/ctr/picture.c` is small on purpose. By default half the memory of an
+  old 3DS goes to the GPU, and photos would not fit into the rest.
+- **On 3DS exit** the picture decoder and the network thread must have stopped before sockets and memory go away.
 - **soju history** can have timestamps of whole seconds, so pages overlap and duplicates are removed.
 - **TLS 1.3 session tickets** make Mbed TLS return `-0x7B00`. That is not an error.
 - **Mbed TLS for the 3DS** is built by `tools/mbedtls-3ds.sh`, because the devkitPro package has no

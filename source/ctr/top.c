@@ -89,6 +89,11 @@ void ui_draw_top(void)
         gfx_present(0);
         return;
     }
+    if (v.mode == MODE_PICTURE && picture_draw())
+    {
+        gfx_present(0);
+        return;
+    }
     Buffer *b = app.active;
     char t[300];
     int s = top_w / 400, fw = FONT_W(font_panel), line = s, y0 = TOP_H + 1, y1 = 240 - STAT_H;

@@ -112,6 +112,10 @@ name, the links and the channels in it. A puts the text or link into the input l
 the channel; Y on a name starts a private chat; B goes back. What you copied stays in the input line when you
 change to another buffer, so you can send it there.
 
+Pictures (3DS): press Y on a link and it opens on the top screen. It has to lead straight to a JPEG or PNG, not to
+a web page. A or L / R zoom, the D-pad, Circle Pad or stylus move it, B closes it. Nothing is loaded until you ask,
+because whoever keeps the picture sees your IP address.
+
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one
 joins it. Big networks have thousands of channels, so only the busiest are shown (300 on the DS, 2000 on
 the 3DS); **Search** or `/list word` finds the small ones too.

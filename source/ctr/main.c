@@ -60,6 +60,7 @@ int main(int argc, char **argv)
     // Say goodbye properly before the sockets go away
     for (Server *s = app.servers; s; s = s->next)
         server_disconnect(s, NULL);
+    ctr_picture_end();
     ctr_net_stop();
     gfxExit();
     return 0;

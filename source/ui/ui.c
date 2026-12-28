@@ -136,14 +136,26 @@ static void complete(int i)
     nchips = 0;
 }
 
+static bool can_show(PartKind kind, const char *url)
+{
+    return kind == PART_LINK && picture_can() && (str_ieqn(url, "http", 4) || str_ieqn(url, "www.", 4));
+}
+
+static void picture_show(const char *url);
+
 // Puts what is picked in the conversation to use
 static void select_use(bool second)
 {
     static char part[COMPOSE_MAX + 1], t[COMPOSE_MAX + 1];
     PartKind kind;
     bool more;
-    if (!chat_selected(&kind, part, sizeof(part), &more) || (second && kind != PART_NICK))
+    if (!chat_selected(&kind, part, sizeof(part), &more) || (second && kind != PART_NICK && !can_show(kind, part)))
         return;
+    if (second && kind == PART_LINK)
+    {
+        picture_show(part);             // what is picked stays so for when it is closed
+        return;
+    }
     select_end();
     if (kind == PART_NICK && !second)
     {
@@ -563,6 +575,68 @@ static void dialog_answer(bool ok)
     void (*f)(void) = ok ? dlg_yes : dlg_no;
     if (f)
         f();
+}
+
+// ---------------------------------------------------------------- picture
+
+// The bottom screen looks like a dialog, the top one keeps the conversation until there is something to see
+static PictureState pic_state;
+static int pic_x, pic_y;                // stylus
+static char pic_url[COMPOSE_MAX + 1];
+
+static void picture_say(const char *what)
+{
+    // A long address is cut, so that the state always fits
+    snprintf(dlg_text, sizeof(dlg_text), "%s\n\n%.120s%s%s", what, pic_url, strlen(pic_url) > 120 ? "..." : "",
+             pic_state == PICTURE_SHOWN ? "\n\nD-pad or stylus: move\nL / R: zoom out / in" : "");
+    utf8_sanitize(dlg_text);
+    dirty_bot = true;
+}
+
+static void picture_show(const char *url)
+{
+    str_copy(pic_url, sizeof(pic_url), url);
+    str_copy(dlg_title, sizeof(dlg_title), "Picture");
+    dlg_ok[0] = 0;
+    dlg_cancel = "Cancel";
+    pic_state = PICTURE_LOADING;
+    picture_say("Connecting...");
+    picture_open(url);
+    mode = MODE_PICTURE;
+}
+
+static void picture_leave(void)
+{
+    picture_close();
+    mode = MODE_NORMAL;
+    dirty_top = dirty_bot = true;
+}
+
+static void picture_frame(void)
+{
+    static char said[140];
+    char t[140];
+    PictureState now = picture_tick(t, sizeof(t));
+    if (now == pic_state && !strcmp(t, said))
+        return;
+    dirty_top |= now != pic_state;
+    pic_state = now;
+    strcpy(said, t);
+    dlg_cancel = now == PICTURE_LOADING || now == PICTURE_DECODING ? "Cancel" : "Close";
+    str_copy(dlg_ok, sizeof(dlg_ok), now == PICTURE_SHOWN ? "Zoom" : "");
+    picture_say(t);
+}
+
+static void picture_buttons(u32 down, u32 held)
+{
+    int dx = !!(held & KEY_RIGHT) - !!(held & KEY_LEFT), dy = !!(held & KEY_DOWN) - !!(held & KEY_UP);
+    if (down & KEY_B)
+        picture_leave();
+    else if (dx || dy)
+        dirty_top |= picture_move(dx * 6, dy * 6);
+    if (down & KEY_A) dirty_top |= picture_zoom(0);
+    if (down & KEY_L) dirty_top |= picture_zoom(-1);
+    if (down & KEY_R) dirty_top |= picture_zoom(1);
 }
 
 static void trust_yes(void)
@@ -1659,7 +1733,7 @@ static void draw_dialog(void)
 static void draw_bottom(void)
 {
     gfx_target(1);
-    if (mode == MODE_DIALOG)
+    if (mode == MODE_DIALOG || mode == MODE_PICTURE)
         draw_dialog();
     else if (mode == MODE_FORM || (mode == MODE_NORMAL && tab == TAB_CHAT))
     {
@@ -1730,7 +1804,8 @@ bool ui_status(Buffer *b, char *t, size_t size, Color *c)
     if (chat_selected(&kind, t, size, &more))
     {
         static const char *const use[] = {"A: mention  Y: chat", "A: copy text", "A: copy link", "A: open channel"};
-        snprintf(t, size, "%s%s  B: back", use[kind], more ? "  Left/Right: more" : "");
+        bool show = can_show(kind, t);
+        snprintf(t, size, "%s%s%s  B: back", use[kind], show ? "  Y: show picture" : "", more ? "  Left/Right: more" : "");
         *c = theme.accent;
     }
     else if (link_text(t, size, &bad))
@@ -1787,7 +1862,9 @@ static void touch_down(int x, int y)
     dragging = false;
     touch_y0 = y;
     pressed = -1;
-    if (mode == MODE_DIALOG)
+    pic_x = x;
+    pic_y = y;
+    if (mode == MODE_DIALOG || mode == MODE_PICTURE)
         return;
     bool board = mode == MODE_FORM || (mode == MODE_NORMAL && tab == TAB_CHAT);
     if (board && y >= KB_Y)
@@ -1811,6 +1888,17 @@ static void touch_down(int x, int y)
 
 static void touch_held(int x, int y)
 {
+    if (mode == MODE_PICTURE)
+    {
+        dragging |= abs(x - pic_x) + abs(y - pic_y) > 4;
+        if (dragging)
+        {
+            dirty_top |= picture_move(pic_x - x, pic_y - y);
+            pic_x = x;
+            pic_y = y;
+        }
+        return;
+    }
     if (pressed >= 0)
     {
         if (keys[pressed].special == K_BACK && (input.repeat & KEY_TOUCH) && key_at(x, y) == pressed)
@@ -1854,6 +1942,14 @@ static void touch_up(int x, int y)
     {
         if (y >= BOT_H - 32)
             dialog_answer(x >= BOT_W / 2);
+        return;
+    }
+    if (mode == MODE_PICTURE)
+    {
+        if (y >= BOT_H - 32 && x >= BOT_W / 2)
+            dirty_top |= picture_zoom(0);
+        else if (y >= BOT_H - 32)
+            picture_leave();
         return;
     }
     bool listing = mode == MODE_WIFI || mode == MODE_LIST;
@@ -1907,6 +2003,11 @@ static void buttons(u32 down, u32 rep, u32 held)
     {
         if (down & KEY_A) dialog_answer(true);
         else if (down & KEY_B) dialog_answer(false);
+        return;
+    }
+    if (mode == MODE_PICTURE)
+    {
+        picture_buttons(down, held);
         return;
     }
     if (mode == MODE_FORM)
@@ -2062,6 +2163,8 @@ void ui_frame(void)
     if (dcc.state == DCC_OFFERED && !dcc.asked && mode == MODE_NORMAL)
         file_ask();
     update_frame();
+    if (mode == MODE_PICTURE)
+        picture_frame();
     if (update.asked && update.state != UP_CHECKING && mode == MODE_NORMAL)
         update_answer();
     if (chanlist.show && mode == MODE_NORMAL)
@@ -2069,21 +2172,22 @@ void ui_frame(void)
         chanlist.show = false;
         chan_open();
     }
+    bool photo = mode == MODE_PICTURE && pic_state == PICTURE_SHOWN;    // covers all that changes by itself
     if (seen_revision != app.revision || frame % 60 == 0)
     {
         seen_revision = app.revision;
-        dirty_top = true;
+        dirty_top |= !photo;
         if (tab != TAB_CHAT || mode == MODE_WIFI || mode == MODE_LIST || seen_revision)
             dirty_bot = true;
     }
     if (frame % 600 == 1)
-        dirty_top |= header_battery();
+        dirty_top |= header_battery() && !photo;
     if (dirty_top)
     {
         dirty_top = false;
         ui_draw_top();
     }
-    else if (mode != MODE_FORM)
+    else if (mode != MODE_FORM && !photo)
         header_tick();
     if (dirty_bot)
     {

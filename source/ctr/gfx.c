@@ -107,6 +107,18 @@ void gfx_fill(int x, int y, int w, int h, Color c)
             *p++ = c;
 }
 
+void gfx_photo_row(int x, int y, int w, const u8 *rgb)
+{
+    // 5 or 6 bits per colour would leave bands in the sky; a fine pattern hides them
+    static const u8 pattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    Color *p = cur + y * stride + x;
+    for (int i = 0; i < w; i++, rgb += 3)
+    {
+        int d = pattern[y & 3][(x + i) & 3], r = rgb[0] + d / 2, g = rgb[1] + d / 4, b = rgb[2] + d / 2;
+        p[i] = RGB8_to_565(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+}
+
 static const u8 *glyph(const Font *f, uint32_t cp)
 {
     int lo = 0, hi = f->count - 1, size = (f->w + 1) / 2 * f->h;
