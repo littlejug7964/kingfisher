@@ -38,6 +38,8 @@ static bool winding;            // Left and Right go through what was sent, not 
 static char chips[4][40];
 static int  nchips;
 static int  page;               // 0 letters, 1 shifted, 2 symbols
+static bool caps;               // stays shifted
+static uint32_t shift_at;       // when Shift went down
 static int  pressed = -1;       // key index held by the stylus
 
 static int step_left(int c)
@@ -140,7 +142,7 @@ static void send_line(void)
     char line[COMPOSE_MAX + 1];
     strcpy(line, text);
     set_text("");
-    page = 0;
+    page = caps;
     app.active->scroll = 0;
     app.active->divider = 0;
     app_typing(app.active, false);
@@ -327,6 +329,7 @@ static void form_open(const char *title, const char *hint, void (*done)(void))
     form_ok = "Save";
     field = 0;
     page = 0;
+    caps = false;
     mode = MODE_FORM;
     form_load();
 }
@@ -1197,6 +1200,7 @@ static void footer_press(int i)
 // ---------------------------------------------------------------- keyboard
 
 enum { K_SHIFT = 1, K_BACK, K_PAGE, K_ENTER };
+#define CAPS_MS 1000            // Shift held this long: caps lock
 typedef struct { s16 x, y, w; char ch; u8 special; } Key;
 static Key keys[48];
 static int nkeys, built_page = -1;
@@ -1249,8 +1253,12 @@ static void key_press(const Key *k)
     char s[2] = {k->ch, 0};
     switch (k->special)
     {
-        case K_SHIFT: page = page == 1 ? 0 : 1; break;
-        case K_PAGE: page = page == 2 ? 0 : 2; break;
+        case K_SHIFT:
+            page = page == 1 ? 0 : 1;
+            caps = false;
+            shift_at = plat_ticks_ms();
+            break;
+        case K_PAGE: page = page == 2 ? caps : 2; break;
         case K_BACK: backspace(); break;
         case K_ENTER: enter_key(); break;
         default:
@@ -1262,7 +1270,7 @@ static void key_press(const Key *k)
                 break;
             else
                 insert(s);
-            if (page == 1)
+            if (page == 1 && !caps)
                 page = 0;
     }
     dirty_bot = true;
@@ -1299,7 +1307,7 @@ static void draw_key(int i)
     bool down = hot || (k->special == K_SHIFT && page == 1);    // shift latches
     int sink = draw_cap(k->x + 1, k->y + 1, k->w - 2, KEY_H - 2, bg, down);
     char s[2] = {k->ch, 0};
-    const char *l = k->special == K_SHIFT ? (page == 2 ? "abc" : "Shift")
+    const char *l = k->special == K_SHIFT ? (page == 2 ? "abc" : caps ? "CAPS" : "Shift")
                   : k->special == K_PAGE ? (page == 2 ? "abc" : "?123")
                   : k->special == K_BACK ? "Del"
                   : k->special == K_ENTER ? (mode != MODE_FORM ? "Send" : field == nfields - 1 ? form_ok : "Next")
@@ -1754,6 +1762,12 @@ static void touch_held(int x, int y)
     {
         if (keys[pressed].special == K_BACK && (input.repeat & KEY_TOUCH) && key_at(x, y) == pressed)
             backspace();
+        if (keys[pressed].special == K_SHIFT && !caps && plat_ticks_ms() - shift_at >= CAPS_MS)
+        {
+            caps = true;
+            page = 1;
+            dirty_bot = true;
+        }
         return;
     }
     if (mode == MODE_DIALOG || mode == MODE_FORM || (mode == MODE_NORMAL && tab == TAB_CHAT))

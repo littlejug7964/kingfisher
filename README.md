@@ -101,6 +101,7 @@ out automatically with one request to `pool.ntp.org`.
 | Y | Complete the name; user list if nothing is typed |
 | Start | Menu |
 | A / B | Send / delete (hold to keep deleting) |
+| Shift (touch) | One capital letter; hold it for a second for caps lock |
 | Left / Right | Move the cursor. On an empty line: earlier inputs, until you change one or tap into it |
 | L + Up / Down | Earlier inputs, also when something is typed |
 | L + R + Start + Select | Back to the loader (DS; HOME on the 3DS) |
