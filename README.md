@@ -101,10 +101,16 @@ out automatically with one request to `pool.ntp.org`.
 | Y | Complete the name; user list if nothing is typed |
 | Start | Menu |
 | A / B | Send / delete (hold to keep deleting) |
+| A on an empty line | Pick something in the conversation, see below |
 | Shift (touch) | One capital letter; hold it for a second for caps lock |
 | Left / Right | Move the cursor. On an empty line: earlier inputs, until you change one or tap into it |
 | L + Up / Down | Earlier inputs, also when something is typed |
 | L + R + Start + Select | Back to the loader (DS; HOME on the 3DS) |
+
+Picking: press A on an empty line and a message is marked. Up / Down go to other messages, Left / Right to the
+name, the links and the channels in it. A puts the text or link into the input line, mentions the name, or opens
+the channel; Y on a name starts a private chat; B goes back. What you copied stays in the input line when you
+change to another buffer, so you can send it there.
 
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one
 joins it. Big networks have thousands of channels, so only the busiest are shown (300 on the DS, 2000 on

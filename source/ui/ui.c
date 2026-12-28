@@ -80,11 +80,18 @@ static void refresh_chips(void)
         nchips = 0;
 }
 
+static void select_end(void)
+{
+    dirty_top |= chat_selecting();
+    chat_select_end();
+}
+
 static void set_text(const char *t)
 {
     str_copy(text, sizeof(text), t);
     cursor = strlen(text);
     winding = false;
+    select_end();
     refresh_chips();
     dirty_bot = true;
 }
@@ -127,6 +134,41 @@ static void complete(int i)
     cursor -= n;
     insert(pick);
     nchips = 0;
+}
+
+// Puts what is picked in the conversation to use
+static void select_use(bool second)
+{
+    static char part[COMPOSE_MAX + 1], t[COMPOSE_MAX + 1];
+    PartKind kind;
+    bool more;
+    if (!chat_selected(&kind, part, sizeof(part), &more) || (second && kind != PART_NICK))
+        return;
+    select_end();
+    if (kind == PART_NICK && !second)
+    {
+        snprintf(t, sizeof(t), cursor ? "%s " : "%s: ", part);
+        insert(t);
+    }
+    else if (kind == PART_NICK || kind == PART_CHANNEL)
+    {
+        snprintf(t, sizeof(t), kind == PART_NICK ? "/query %s" : "/join %s", part);
+        app_input(app.active, t);
+        dirty_top = dirty_bot = true;
+    }
+    else
+    {
+        for (char *p = part; *p; p++)
+            if (*p == '\n')
+                *p = ' ';
+        // Someone else's "/quit" is text here, not a command
+        int slash = !cursor && part[0] == '/', room = COMPOSE_MAX - (int)strlen(text) - slash;
+        t[0] = '/';
+        if (room <= 0)
+            return;
+        ui_plain(part, t + slash, room + 1);
+        insert(t);
+    }
 }
 
 static void go_chat(void) { tab = TAB_CHAT; dirty_bot = true; }
@@ -783,6 +825,8 @@ static const char help[] =
     "X, then Browse: find channels (Y searches)\n"
     "A: send, B: delete, Left/Right: move cursor,\n"
     "or on an empty line: what you sent before\n"
+    "A on an empty line: pick names, text and links\n"
+    "from the conversation with the D-pad\n"
 #ifdef __3DS__
     "New 3DS: ZL users, ZR next unread, C-stick scrolls faster\n"
 #endif
@@ -1679,9 +1723,17 @@ void ui_plain(const char *in, char *out, size_t size)
 bool ui_status(Buffer *b, char *t, size_t size, Color *c)
 {
     bool bad = false;
+    PartKind kind;
+    bool more;
     *c = theme.dim;
     t[0] = 0;
-    if (link_text(t, size, &bad))
+    if (chat_selected(&kind, t, size, &more))
+    {
+        static const char *const use[] = {"A: mention  Y: chat", "A: copy text", "A: copy link", "A: open channel"};
+        snprintf(t, size, "%s%s  B: back", use[kind], more ? "  Left/Right: more" : "");
+        *c = theme.accent;
+    }
+    else if (link_text(t, size, &bad))
         *c = bad ? theme.error : theme.highlight;
     else if (b && b->srv && b->srv->state != SRV_ONLINE)
     {
@@ -1742,6 +1794,7 @@ static void touch_down(int x, int y)
     {
         build_keys();
         pressed = key_at(x, y);
+        select_end();
         if (pressed >= 0)
             key_press(&keys[pressed]);
         return;
@@ -1901,6 +1954,7 @@ static void buttons(u32 down, u32 rep, u32 held)
     }
     if (list)
     {
+        select_end();
         if (rep & KEY_UP) list_move(-1);
         if (rep & KEY_DOWN) list_move(1);
         if (rep & KEY_LEFT) list_move(-list_rows());
@@ -1919,12 +1973,28 @@ static void buttons(u32 down, u32 rep, u32 held)
         else if ((down & KEY_Y) && mode == MODE_LIST) chan_search();
         return;
     }
+    if (chat_selecting())
+    {
+        if (rep & KEY_UP) chat_select_message(-1);
+        if (rep & KEY_DOWN) chat_select_message(1);
+        if (rep & KEY_LEFT) chat_select_part(-1);
+        if (rep & KEY_RIGHT) chat_select_part(1);
+        dirty_top |= (rep & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) != 0;
+        if (down & KEY_A) select_use(false);
+        else if (down & KEY_Y) select_use(true);
+        else if (down & KEY_B) select_end();
+        return;
+    }
     int page_lines = app.conf.small_font ? 4 : 3;
     if (rep & KEY_UP) dirty_top |= chat_scroll(page_lines);
     if (rep & KEY_DOWN) dirty_top |= chat_scroll(-page_lines);
     if (rep & KEY_LEFT) left_right(-1);
     if (rep & KEY_RIGHT) left_right(1);
-    if (down & KEY_A) send_line();
+    if (down & KEY_A)
+    {
+        if (text[0]) send_line();
+        else dirty_top |= chat_select();
+    }
     if (rep & KEY_B) backspace();
     if (down & KEY_Y)
     {
@@ -1982,8 +2052,9 @@ void ui_frame(void)
     }
     Tab was_tab = tab;
     int was_mode = mode;
+    bool was_selecting = chat_selecting();
     buttons(down, input.repeat, held);
-    if (tab != was_tab || (int)mode != was_mode)
+    if (tab != was_tab || (int)mode != was_mode || was_selecting != chat_selecting())
         input.repeating &= ~KEY_B;      // it went back; it must not go on to erase text
 
     if (trust_request.pending && mode == MODE_NORMAL)

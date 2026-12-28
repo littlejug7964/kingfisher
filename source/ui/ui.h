@@ -56,6 +56,15 @@ Color nick_color(const char *nick);
 void chat_draw(int x0, int y0, int x1, int y1);     // active buffer into the current target
 bool chat_scroll(int lines);                        // true when anything moved
 
+// One part of one message can be picked: it is marked, and stays so until it is gone or another buffer opens
+typedef enum { PART_NICK, PART_TEXT, PART_LINK, PART_CHANNEL } PartKind;
+bool chat_select(void);                             // the lowest message in view. false: there is none
+void chat_select_message(int dir);                  // -1 older, 1 newer
+void chat_select_part(int dir);                     // within the message
+void chat_select_end(void);
+bool chat_selecting(void);
+bool chat_selected(PartKind *kind, char *out, size_t size, bool *more);     // more: than one part
+
 // ---------------------------------------------------------------- header.c
 
 void header_draw(const Font *f, int w, int h, int s);   // s: pixels per normal pixel, 2 in wide mode
