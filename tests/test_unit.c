@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <unistd.h>
+#include "../source/ctr/decode.c"       // the only part of the 3DS code that runs here
 
 static int fails, checks;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -688,13 +689,87 @@ static void test_dcc(void)
     CHECK(dcc.state == DCC_IDLE && !file_kept);
 }
 
+// 16 x 8, left half red, right half blue, turned by the Exif data so that red is on top
+static const uint8_t small_jpg[] = {
+    255,216,255,224,0,16,74,70,73,70,0,1,1,0,0,1,0,1,0,0,255,225,0,34,69,120,105,102,0,0,77,77,0,42,0,0,0,8,0,1,1,
+    18,0,3,0,0,0,1,0,6,0,0,0,0,0,0,255,219,0,67,0,27,18,20,23,20,17,27,23,22,23,30,28,27,32,40,66,43,40,37,37,40,
+    81,58,61,48,66,96,85,101,100,95,85,93,91,106,120,153,129,106,113,144,115,91,93,133,181,134,144,158,163,171,
+    173,171,103,128,188,201,186,166,199,153,168,171,164,255,219,0,67,1,28,30,30,40,35,40,78,43,43,78,164,110,93,
+    110,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,
+    164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,164,255,192,0,17,
+    8,0,8,0,16,3,1,17,0,2,17,1,3,17,1,255,196,0,21,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,5,255,196,0,20,16,1,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,255,196,0,22,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,6,4,5,255,196,0,20,17,1,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,255,218,0,12,3,1,0,2,17,3,17,0,63,0,150,149,186,33,56,235,255,217
+};
+// 2 x 1, the right dot transparent
+static const uint8_t small_png[] = {
+    137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,17,73,68,65,84,
+    120,94,99,224,18,145,251,207,192,192,192,0,0,6,148,1,60,160,40,159,132,0,0,0,0,73,69,78,68,174,66,96,130
+};
+
+static void test_picture(void)
+{
+    static const char *const large = "The picture is too large for this console";
+    size_t room = 16 << 20;
+    bool stop = false;
+    Picture p;
+    CHECK(!picture_decode(small_jpg, sizeof(small_jpg), room, &stop, &p) && p.w == 8 && p.h == 16 && p.full_w == 8 && p.full_h == 16);
+    if (p.rgb)
+    {
+        const uint8_t *top = p.rgb + (2 * 8 + 4) * 3, *low = p.rgb + (13 * 8 + 4) * 3;
+        CHECK(top[0] > 150 && top[2] < 60 && low[0] < 60 && low[2] > 150);
+    }
+    free(p.rgb);
+    CHECK(!picture_decode(small_png, sizeof(small_png), room, &stop, &p) && p.w == 2 && p.h == 1);
+    CHECK(p.rgb && !memcmp(p.rgb, "\x0A\x14\x1E\x90\x90\x90", 6));
+    free(p.rgb);
+
+    // Cut off anywhere, or with any one byte changed, it must neither crash nor leak
+    uint8_t *copy;
+    for (int k = 0; k < 2; k++)
+    {
+        const uint8_t *from = k ? small_png : small_jpg;
+        size_t n = k ? sizeof(small_png) : sizeof(small_jpg);
+        for (size_t i = 1; i < n; i++)
+        {
+            copy = malloc(i);           // exact, so that reading past the end is noticed
+            memcpy(copy, from, i);
+            picture_decode(copy, i, room, &stop, &p);
+            free(p.rgb);
+            free(copy);
+            copy = malloc(n);
+            memcpy(copy, from, n);
+            copy[i] ^= 0xFF;
+            picture_decode(copy, n, room, &stop, &p);
+            free(p.rgb);
+            free(copy);
+        }
+    }
+    CHECK(allowed == room - PICTURE_PIXELS * 3);
+
+    // A tiny file that claims to be huge
+    copy = malloc(sizeof(small_png));
+    memcpy(copy, small_png, sizeof(small_png));
+    copy[18] = copy[22] = 0x40;
+    const char *why = picture_decode(copy, sizeof(small_png), room, &stop, &p);
+    CHECK(why && !p.rgb);
+    free(copy);
+    why = picture_decode(small_jpg, sizeof(small_jpg), PICTURE_PIXELS * 3 + 100, &stop, &p); CHECK(why); EQ(why ? why : "", large);
+    why = picture_decode(small_png, sizeof(small_png), PICTURE_PIXELS * 3 + 10, &stop, &p); CHECK(why); EQ(why ? why : "", large);
+    stop = true;
+    CHECK(picture_decode(small_jpg, sizeof(small_jpg), room, &stop, &p) && !p.rgb);
+    CHECK(!strncmp(picture_check((const uint8_t *)"\n<!doctype html>", 16), "This link leads to a web page", 29));
+    CHECK(!strncmp(picture_check((const uint8_t *)"RIFF1234WEBPVP8", 15), "This is a WebP", 14));
+    CHECK(picture_check((const uint8_t *)"", 0) != NULL);
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
     app_init();
     test_parse(); test_util();
     test_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

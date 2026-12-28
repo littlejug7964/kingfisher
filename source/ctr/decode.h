@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT
+// JPEG and PNG pictures. Plain C, so that the tests can run it on a PC.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PICTURE_PIXELS 1500000          // larger ones are made smaller while decoding
+
+typedef struct
+{
+    uint8_t *rgb;                       // from malloc, 3 bytes per pixel
+    int w, h;                           // as it is here
+    int full_w, full_h;                 // as it was sent
+} Picture;
+
+// What the first bytes say about a file. NULL: it can be decoded, else why not
+const char *picture_check(const uint8_t *data, size_t n);
+// Uses at most memory bytes. *stop can be set from outside to give up soon. NULL: done, else why not
+const char *picture_decode(const uint8_t *data, size_t n, size_t memory, const volatile bool *stop, Picture *out);

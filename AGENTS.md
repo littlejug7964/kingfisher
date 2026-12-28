@@ -13,6 +13,7 @@ Rules for AI agents and people working on Kingfisher, an IRC client in C for the
 | `source/net/` | Sockets, TLS, certificate checks | Only through `net.h` |
 | `source/nds/` | DS: drawing, top screen, input, storage, Wi-Fi | Yes |
 | `source/ctr/` | 3DS: the same, plus fonts for wide mode | Yes |
+| `third_party/` | Unchanged code from others, with version and checksum in its `README.md` | - |
 | `arm7/` | DS ARM7 program: BlocksDS' default plus a Wi-Fi keep-awake | Yes |
 | `tests/` | Unit tests and a live test against soju, run on a PC | No |
 | `tools/`, `assets/` | Font and certificate packers, the 3DS icon and banner, and their checked-in output | - |

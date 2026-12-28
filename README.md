@@ -226,7 +226,7 @@ bundle from <https://curl.se/docs/caextract.html>.
 ## Licence
 
 MIT, see `LICENSE`. The programs also contain BlocksDS/libnds and DSWiFi (Zlib, MIT and others), lwIP
-and picolibc (BSD), Mbed TLS (Apache-2.0), libctru (Zlib), the public domain X11 "misc-fixed" fonts, bitmaps
+and picolibc (BSD), Mbed TLS (Apache-2.0), libctru (Zlib), stb_image (MIT; 3DS only), the public domain X11 "misc-fixed" fonts, bitmaps
 of the Iosevka font (OFL 1.1, see `docs/Iosevka-LICENSE.md`; 3DS only), and Mozilla's
 root certificates (MPL-2.0). The default colours follow the Ferra theme. Not affiliated with
 Halloy, soju or Nintendo.
