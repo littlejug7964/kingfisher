@@ -329,7 +329,7 @@ const char *picture_decode(const uint8_t *data, size_t n, size_t memory, int pix
     allowed = memory > result ? memory - result : 0;
     Source from = {data, n, stop};
     stbi_io_callbacks io = {source_read, source_skip, source_end};
-    stbi__context s;
+    stbi__context s = {0};              // cleaning up goes by img_n, even if a file ends before that is known
     stbi__start_callbacks(&s, &io, &from);
     error = gif_is(data, n) ? gif(data, n, pixels, out) : is_png(data, n) ? png(&s, pixels, out)
             : jpeg(&s, orientation(data, n), pixels, out);

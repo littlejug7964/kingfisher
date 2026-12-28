@@ -818,6 +818,18 @@ static void test_gif(void)
     free(p.rgb);
 }
 
+// Otherwise variables of functions get fresh memory, and litter() has no effect
+const char *__asan_default_options(void);
+const char *__asan_default_options(void) { return "detect_stack_use_after_return=0"; }
+
+// Leaves something behind for whoever forgets to set a variable
+static __attribute__((noinline)) void litter(void)
+{
+    volatile uint8_t junk[60000];
+    for (size_t i = 0; i < sizeof(junk); i++)
+        junk[i] = 0x7B;
+}
+
 static void test_picture(void)
 {
     static const char *const large = "The picture is too large for this console";
@@ -857,6 +869,10 @@ static void test_picture(void)
         }
     }
     CHECK(allowed == room - PICTURE_PIXELS * 3);
+
+    // Over before it says how many colours it has
+    litter();
+    CHECK(picture_decode((const uint8_t *)"\xFF\xD8\xFF\xD9", 4, room, PICTURE_PIXELS, &stop, &p) && !p.rgb);
 
     // A tiny file that claims to be huge
     copy = malloc(sizeof(small_png));
