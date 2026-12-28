@@ -34,6 +34,7 @@ static char text[COMPOSE_MAX + 1];
 static int  cursor;
 static char *sent[HISTORY];
 static int  sent_at = -1;
+static bool winding;            // Left and Right go through what was sent, not through the text
 static char chips[4][40];
 static int  nchips;
 static int  page;               // 0 letters, 1 shifted, 2 symbols
@@ -81,6 +82,7 @@ static void set_text(const char *t)
 {
     str_copy(text, sizeof(text), t);
     cursor = strlen(text);
+    winding = false;
     refresh_chips();
     dirty_bot = true;
 }
@@ -93,6 +95,7 @@ static void insert(const char *t)
     memmove(text + cursor + n, text + cursor, len - cursor + 1);
     memcpy(text + cursor, t, n);
     cursor += n;
+    winding = false;
     refresh_chips();
     dirty_bot = true;
     dirty_top |= mode == MODE_FORM;
@@ -105,6 +108,7 @@ static void backspace(void)
     int p = step_left(cursor);
     memmove(text + p, text + cursor, strlen(text + cursor) + 1);
     cursor = p;
+    winding = false;
     refresh_chips();
     dirty_bot = true;
     dirty_top |= mode == MODE_FORM;
@@ -151,6 +155,23 @@ static void recall(int dir)
         return;
     sent_at = n;
     set_text(n < 0 ? "" : sent[n]);
+}
+
+// On an empty line there is nothing to move through, so earlier inputs come up
+// until one is changed.
+static void left_right(int dir)
+{
+    if (winding || !text[0])
+    {
+        if (!winding)
+            sent_at = -1;
+        recall(-dir);
+        winding = true;
+        return;
+    }
+    cursor = dir < 0 ? step_left(cursor) : step_right(cursor);
+    refresh_chips();
+    dirty_bot = true;
 }
 
 // ---------------------------------------------------------------- settings changed in the app
@@ -757,8 +778,8 @@ static const char help[] =
     "L/R: previous/next buffer, Select: next unread\n"
     "X: buffers, Y: complete a name, Start: menu\n"
     "X, then Browse: find channels (Y searches)\n"
-    "A: send, B: delete, Left/Right: move cursor\n"
-    "Hold L + Up/Down: earlier inputs\n"
+    "A: send, B: delete, Left/Right: move cursor,\n"
+    "or on an empty line: what you sent before\n"
 #ifdef __3DS__
     "New 3DS: ZL users, ZR next unread, C-stick scrolls faster\n"
 #endif
@@ -1793,6 +1814,7 @@ static void touch_up(int x, int y)
                 while (cell-- > 0 && text[c])
                     c = step_right(c);
                 cursor = c;
+                winding = false;
                 refresh_chips();
                 dirty_bot = true;
             }
@@ -1886,8 +1908,8 @@ static void buttons(u32 down, u32 rep, u32 held)
     int page_lines = app.conf.small_font ? 4 : 3;
     if (rep & KEY_UP) dirty_top |= chat_scroll(page_lines);
     if (rep & KEY_DOWN) dirty_top |= chat_scroll(-page_lines);
-    if (rep & KEY_LEFT) cursor = step_left(cursor), refresh_chips(), dirty_bot = true;
-    if (rep & KEY_RIGHT) cursor = step_right(cursor), refresh_chips(), dirty_bot = true;
+    if (rep & KEY_LEFT) left_right(-1);
+    if (rep & KEY_RIGHT) left_right(1);
     if (down & KEY_A) send_line();
     if (rep & KEY_B) backspace();
     if (down & KEY_Y)

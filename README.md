@@ -101,8 +101,8 @@ out automatically with one request to `pool.ntp.org`.
 | Y | Complete the name; user list if nothing is typed |
 | Start | Menu |
 | A / B | Send / delete (hold to keep deleting) |
-| Left / Right | Move the cursor |
-| L + Up / Down | Earlier inputs |
+| Left / Right | Move the cursor. On an empty line: earlier inputs, until you change one or tap into it |
+| L + Up / Down | Earlier inputs, also when something is typed |
 | L + R + Start + Select | Back to the loader (DS; HOME on the 3DS) |
 
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one
