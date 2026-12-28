@@ -8,7 +8,9 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <unistd.h>
-#include "../source/ctr/decode.c"       // the only part of the 3DS code that runs here
+// The only parts of the 3DS code that run here
+#include "../source/ctr/gif.c"
+#include "../source/ctr/decode.c"
 
 static int fails, checks;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -716,6 +718,58 @@ static const uint8_t small_png[] = {
     120,94,99,224,18,145,251,207,192,192,192,0,0,6,148,1,60,160,40,159,132,0,0,0,0,73,69,78,68,174,66,96,130
 };
 
+// 4 x 2, all red. Then the left half green for a moment, then one blue dot at the lower right
+static const uint8_t small_gif[] = {
+    71,73,70,56,57,97,4,0,2,0,129,0,0,255,0,0,0,0,0,0,0,0,0,0,0,33,255,11,78,69,84,83,67,65,80,69,50,46,48,3,1,0,
+    0,0,33,249,4,4,5,0,0,0,44,0,0,0,0,4,0,2,0,0,8,7,0,1,8,28,40,48,32,0,33,249,4,13,20,0,2,0,44,0,0,0,0,2,0,2,0,
+    129,0,255,0,255,0,0,0,0,0,0,0,0,8,6,0,1,8,4,16,16,0,33,249,4,5,30,0,2,0,44,0,0,0,0,4,0,2,0,129,255,0,0,0,0,
+    255,0,0,0,0,0,0,8,11,0,1,0,16,32,64,160,128,0,1,1,0,59
+};
+
+static bool dot_is(const Gif *g, int x, int y, uint32_t want)
+{
+    const uint8_t *p = gif_rgb(g) + (y * 4 + x) * 3;
+    return (uint32_t)(p[0] << 16 | p[1] << 8 | p[2]) == want;
+}
+
+static void test_gif(void)
+{
+    int w, h;
+    CHECK(gif_size(small_gif, sizeof(small_gif), &w, &h) && w == 4 && h == 2);
+    Gif *g = gif_open(small_gif, sizeof(small_gif));
+    CHECK(g != NULL);
+    for (int round = 0; g && round < 2; round++)
+    {
+        CHECK(gif_next(g) == 50 && dot_is(g, 0, 0, 0xFF0000) && dot_is(g, 3, 1, 0xFF0000));
+        CHECK(gif_next(g) == 200 && dot_is(g, 1, 1, 0x00FF00) && dot_is(g, 2, 0, 0xFF0000));
+        CHECK(gif_next(g) == 300 && dot_is(g, 1, 1, 0xFF0000) && dot_is(g, 3, 1, 0x0000FF));
+        CHECK(gif_next(g) == 0);
+        gif_rewind(g);
+    }
+    gif_close(g);
+    for (int k = 0; k < 2; k++)
+        for (size_t i = 1; i < sizeof(small_gif); i++)
+        {
+            size_t n = k ? sizeof(small_gif) : i;
+            uint8_t *copy = malloc(n);
+            memcpy(copy, small_gif, n);
+            if (k)
+                copy[i] ^= 0xFF;
+            g = gif_open(copy, n);
+            for (int f = 0; g && f < 20 && gif_next(g); f++)
+                ;
+            gif_close(g);
+            free(copy);
+        }
+    // 65535 x 65535 would not even fit into a 32-bit size
+    uint8_t *copy = malloc(sizeof(small_gif));
+    memcpy(copy, small_gif, sizeof(small_gif));
+    memset(copy + 6, 0xFF, 4);
+    CHECK(!gif_open(copy, sizeof(small_gif)));
+    free(copy);
+
+}
+
 static void test_picture(void)
 {
     static const char *const large = "The picture is too large for this console";
@@ -778,7 +832,7 @@ int main(void)
     app_init();
     test_parse(); test_util();
     test_links(); test_public(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }
