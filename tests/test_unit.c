@@ -85,6 +85,7 @@ static void test_public(void)
 #define PIC(s) link_is_picture(s, strlen(s))
 static void test_picture_links(void)
 {
+    CHECK(PIC("https://a.org/HNI_0001.MPO"));
     CHECK(PIC("https://a.org/b.jpg") && PIC("http://a.org/b.JPEG?w=2#x") && PIC("www.a.org/x/y.png") && PIC("https://a.org/c.gif"));
     CHECK(!PIC("https://a.org/b.html?x=.png") && !PIC("https://a.org/b.html#/x.png") && !PIC("https://a.png") && !PIC("www.a.png"));
     CHECK(!PIC("irc://a.org/b.png") && !PIC("https://a.org/b.webp") && !PIC("https://a.org/") && !PIC(""));

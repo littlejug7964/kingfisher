@@ -16,7 +16,8 @@
 #define ONE        4096                 // fixed point
 
 static PictureState state;
-static Picture picture;                 // while loading it belongs to the worker
+static int shift, right_shift;          // 3D: pixels that each eye is moved, see photo_shift()
+static Picture picture, right;          // while loading they belong to the worker. right: for that eye, or empty
 static u8 *file;                        // as it was sent
 static int file_len;
 static const u8 *dots;                  // of the picture or of the current frame
@@ -39,13 +40,28 @@ bool picture_can(void) { return true; }
 
 static const char *work(const u8 *file, int size, size_t memory, const volatile bool *stop)
 {
-    return picture_decode(file, size, memory, PICTURE_PIXELS, stop, &picture);
+    const char *error = picture_decode(file, size, memory, PICTURE_PIXELS, stop, &picture);
+    size_t second = error ? 0 : mpo_second(file, size), first = PICTURE_PIXELS * 4;
+    memset(&right, 0, sizeof(right));
+    // The camera changes the value in the left half when someone plays with its 3D focus, the right one stays
+    right_shift = 0;
+    if (second && !photo_shift(file + second, size - second, &right_shift))
+        photo_shift(file, size, &right_shift);
+    if (second && memory > first && !picture_decode(file + second, size - second, memory - first, PICTURE_PIXELS, stop, &right)
+        && (right.w != picture.w || right.h != picture.h || right.alpha))
+    {
+        free(right.rgb);
+        right.rgb = NULL;
+    }
+    return error;
 }
 
 static void drop(void)
 {
     free(picture.rgb);
+    free(right.rgb);
     memset(&picture, 0, sizeof(picture));
+    memset(&right, 0, sizeof(right));
 }
 
 static const LoadJob job = {work, drop};
@@ -94,7 +110,7 @@ void picture_save(const char *url)
     dcc_clean_name(name, sizeof(name) - 6, raw);
     // The ending has to fit, whatever the address says
     const char *dot = strrchr(name, '.'), *end = gif_is(file, file_len) ? ".gif" : file[0] == 0x89 ? ".png" : ".jpg";
-    if (!dot || (strcasecmp(dot, end) && (strcmp(end, ".jpg") || strcasecmp(dot, ".jpeg"))))
+    if (!dot || (strcasecmp(dot, end) && (strcmp(end, ".jpg") || (strcasecmp(dot, ".jpeg") && strcasecmp(dot, ".mpo")))))
         strcat(name, end);
     if (ctr_free_name("sdmc:/3ds/kingfisher/pictures", name, sizeof(name), out_path, sizeof(out_path)))
         out = fopen(out_path, "wb");
@@ -127,6 +143,7 @@ static void show(void)
     int ms;
     state = PICTURE_SHOWN;
     saved[0] = 0;
+    shift = right_shift;
     zoom = 1;
     at_x = picture.w * ONE / 2;
     at_y = picture.h * ONE / 2;
@@ -195,8 +212,8 @@ PictureState picture_tick(char *t, size_t size, bool *redraw)
             break;
         case PICTURE_DECODING: str_copy(t, size, "Decoding..."); break;
         case PICTURE_SHOWN:
-            snprintf(t, size, "%d x %d pixels%s%s%s%s", picture.full_w, picture.full_h,
-                     saved[0] ? "\n" : "", saved,
+            snprintf(t, size, "%d x %d pixels%s%s%s%s%s", picture.full_w, picture.full_h,
+                     !right.rgb ? "" : ctr_can_3d ? ", in 3D" : ", in 3D on other models", saved[0] ? "\n" : "", saved,
                      see_through ? ", transparent\nY: change what is behind it" : "", picture.moves && !gif ? ".\nToo large to play, so this is the first frame" : "");
             break;
         default: str_copy(t, size, load.error); break;
@@ -222,6 +239,17 @@ bool picture_move(int dx, int dy)
     int x = at_x, y = at_y;
     if (state != PICTURE_SHOWN)
         return false;
+    // A 3D photo that fits has nowhere to go sideways, so that changes the depth
+    if (right.rgb && ctr_can_3d && zoom == 1 && dx)
+    {
+        static int frames;              // slowly, or it is hard to stop at the right place
+        int was = shift, most = picture.full_w / 8;
+        if (++frames % 3)
+            return false;
+        shift += dx > 0 ? 1 : -1;
+        shift = shift < -most ? -most : shift > most ? most : shift;
+        return shift != was;
+    }
     at_x = limit(at_x + dx * step(), picture.w, 400);
     at_y = limit(at_y + dy * step(), picture.h, 240);
     return x != at_x || y != at_y;
@@ -247,23 +275,23 @@ bool picture_behind(void)
     return true;
 }
 
-bool picture_draw(void)
+// move: 3D, by how many dots to the left. The other eye goes the other way
+static void draw_eye(int x_off, int width, int move)
 {
     static u8 row[800 * 3];
     static int from[801];
-    if (state != PICTURE_SHOWN)
-        return false;
-    int s = step(), wide = top_w / 400, x0 = top_w, x1 = 0;
+    int s = step(), wide = width / 400, x0 = width, x1 = 0;
     // Black around what has no holes, as around any photo
     Color back = !see_through || behind == 2 ? 0 : behind ? 0xFFFF : theme.background;
     // Low bits stay 0, so that the pattern of gfx_dither() leaves the plain background as it is
     int back_r = (back >> 11) << 3, back_g = (back >> 5 & 63) << 2, back_b = (back & 31) << 3;
-    gfx_fill(0, 0, top_w, 240, back);
-    for (int x = 0; x <= top_w; x++)
+    gfx_fill(x_off, 0, width, 240, back);
+    for (int x = 0; x <= width; x++)
     {
-        int at = at_x + (x - top_w / 2) * s / wide;
+        int here = at_x + (x - width / 2) * s / wide, at = here + move * ONE, other = here - move * ONE;
         from[x] = at < 0 ? -1 : at / ONE;
-        if (x < top_w && at >= 0 && from[x] < picture.w)
+        // Only what both eyes can see: an edge for one of them alone hurts
+        if (x < width && at >= 0 && from[x] < picture.w && other >= 0 && other / ONE < picture.w)
         {
             x0 = x < x0 ? x : x0;
             x1 = x + 1;
@@ -299,7 +327,26 @@ bool picture_draw(void)
             }
             o[0] = r, o[1] = g, o[2] = b;
         }
-        gfx_photo_row(x0, y, x1 - x0, row + x0 * 3);
+        gfx_photo_row(x_off + x0, y, x1 - x0, row + x0 * 3);
+    }
+}
+
+bool picture_draw(void)
+{
+    if (state != PICTURE_SHOWN)
+        return false;
+    bool both = right.rgb && ctr_can_3d;
+    gfx_stereo(both);
+    gfx_target(0);
+    // The picture may be smaller here than in the file
+    int move = both ? shift * picture.w / picture.full_w : 0;
+    draw_eye(0, both ? 400 : top_w, move);
+    if (both)
+    {
+        const u8 *left = dots;
+        dots = right.rgb;
+        draw_eye(400, 400, -move);
+        dots = left;
     }
     return true;
 }

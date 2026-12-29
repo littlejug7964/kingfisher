@@ -90,7 +90,7 @@ int link_length(const char *s)
 
 bool link_is_picture(const char *s, int len)
 {
-    static const char *const ends[] = {".jpg", ".jpeg", ".png", ".gif"};
+    static const char *const ends[] = {".jpg", ".jpeg", ".png", ".gif", ".mpo"};
     if (!str_ieqn(s, "http", 4) && !str_ieqn(s, "www.", 4))
         return false;
     int n = 0;

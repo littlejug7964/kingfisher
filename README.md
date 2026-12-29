@@ -117,9 +117,12 @@ to a web page. A or L / R zoom, the D-pad, Circle Pad or stylus move it, B close
 of larger ones you see the first frame. Y changes the colour behind transparent pictures. Nothing is loaded until you
 ask, because whoever keeps the picture sees your IP address. X saves it as it was sent, in `3ds/kingfisher/pictures` on the SD card.
 
+3D photos (`.mpo`, as the camera of the 3DS takes them) show in 3D on every 3DS that can, others show them flat. Left /
+Right changes the 3D focus. The 800 pixel mode pauses meanwhile, since the screen can only do one or the other.
+
 Previews (3DS): **Menu > Picture previews** shows small ones right in the conversation. It is off at first, because
-then anyone who posts a picture can find out your IP address. Only links that end in `.jpg`, `.jpeg`, `.png` or `.gif`
-are tried, up to 3 MB, when they come on screen, and never anything in your home network. `config.toml` can
+then anyone who posts a picture can find out your IP address. Only links that end in `.jpg`, `.jpeg`, `.png`, `.gif`
+or `.mpo` are tried, up to 3 MB, when they come on screen, and never anything in your home network. `config.toml` can
 [limit them to some channels](docs/configuration.md#preview).
 
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one

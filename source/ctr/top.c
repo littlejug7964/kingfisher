@@ -82,16 +82,17 @@ void ui_draw_top(void)
 {
     UiView v;
     ui_view(&v);
-    gfx_target(0);
     preview_begin();
-    if (v.mode == MODE_FORM)
+    if (v.mode == MODE_PICTURE && picture_draw())
     {
-        draw_form(&v);
         gfx_present(0);
         return;
     }
-    if (v.mode == MODE_PICTURE && picture_draw())
+    gfx_stereo(false);
+    gfx_target(0);
+    if (v.mode == MODE_FORM)
     {
+        draw_form(&v);
         gfx_present(0);
         return;
     }

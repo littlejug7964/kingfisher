@@ -13,3 +13,4 @@
 // main.c
 extern bool ctr_new;            // New 3DS / New 2DS XL
 extern bool ctr_can_wide;       // everything but the original 2DS
+extern bool ctr_can_3d;         // neither 2DS

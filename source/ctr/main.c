@@ -9,7 +9,7 @@
 
 u32 __stacksize__ = 128 * 1024;         // the default is 32 KB
 bool ctr_quit;
-bool ctr_new, ctr_can_wide = true;
+bool ctr_new, ctr_can_wide = true, ctr_can_3d = true;
 u8 ctr_model = CFG_MODEL_3DS;
 
 int64_t plat_now_ms(void) { return (int64_t)time(NULL) * 1000; }    // the clock shows local time
@@ -34,6 +34,7 @@ int main(int argc, char **argv)
         cfguExit();
     }
     ctr_can_wide = ctr_model != CFG_MODEL_2DS;
+    ctr_can_3d = ctr_can_wide && ctr_model != CFG_MODEL_N2DSXL;
 
     app_init();
     bool card = app_load_config();

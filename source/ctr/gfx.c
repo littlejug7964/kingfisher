@@ -17,6 +17,8 @@ struct Font { uint8_t w, h; uint16_t count; uint16_t cps[]; };
 const Font *font_ui, *font_tiny, *font_panel;
 int  top_w = 400;
 
+static bool stereo;             // left eye in columns 0 to 399, right eye in 400 to 799
+
 static Color fb_top[240][800], fb_bot[240][320];
 static Color *cur;
 static int stride, cur_w;
@@ -28,10 +30,23 @@ const Font *gfx_chat_font(bool small)
 
 void gfx_mode(bool wide)
 {
+    stereo = false;
     gfxSetWide(wide);
     top_w = wide ? 800 : 400;
     font_panel = wide ? FONT(wide9x12) : FONT(font6x12);
     font_tiny = wide ? FONT(wide8x10) : FONT(font5x8);
+}
+
+void gfx_stereo(bool on)
+{
+    if (on == stereo)
+        return;
+    stereo = on;
+    // Both use the memory of the second eye, so it is one or the other
+    if (on)
+        gfxSet3D(true);
+    else
+        gfxSetWide(top_w == 800);
 }
 
 void gfx_init(void)
@@ -46,14 +61,11 @@ void gfx_target(int s)
 {
     cur = s ? fb_bot[0] : fb_top[0];
     stride = s ? 320 : 800;
-    cur_w = s ? 320 : top_w;
+    cur_w = s ? 320 : stereo ? 800 : top_w;
 }
 
-void gfx_present(int s)
+static void turn(u16 *out, const Color *in, int w, int st)
 {
-    u16 *out = (u16 *)gfxGetFramebuffer(s ? GFX_BOTTOM : GFX_TOP, GFX_LEFT, NULL, NULL);
-    const Color *in = s ? fb_bot[0] : fb_top[0];
-    int w = s ? 320 : top_w, st = s ? 320 : 800;
     // In blocks of columns, to stay friends with the small cache
     for (int x0 = 0; x0 < w; x0 += 16)
         for (int y = 0; y < 240; y++)
@@ -64,8 +76,17 @@ void gfx_present(int s)
                 *q = p[i];
         }
     GSPGPU_FlushDataCache(out, w * 240 * 2);
+}
+
+void gfx_present(int s)
+{
+    u16 *out = (u16 *)gfxGetFramebuffer(s ? GFX_BOTTOM : GFX_TOP, GFX_LEFT, NULL, NULL);
+    bool both = !s && stereo;
+    turn(out, s ? fb_bot[0] : fb_top[0], s ? 320 : both ? 400 : top_w, s ? 320 : 800);
+    if (both)
+        turn((u16 *)gfxGetFramebuffer(GFX_TOP, GFX_RIGHT, NULL, NULL), fb_top[0] + 400, 400, 800);
     // Shown from the next refresh on; also what makes a changed width take effect
-    gfxScreenSwapBuffers(s ? GFX_BOTTOM : GFX_TOP, false);
+    gfxScreenSwapBuffers(s ? GFX_BOTTOM : GFX_TOP, both);
 }
 
 static void present_part(int s, int x0, int y0, int w, int h)

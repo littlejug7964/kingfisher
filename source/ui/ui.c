@@ -590,7 +590,9 @@ static void picture_say(const char *what)
 {
     // A long address is cut, so that the state always fits
     snprintf(dlg_text, sizeof(dlg_text), "%s\n\n%.120s%s%s", what, pic_url, strlen(pic_url) > 120 ? "..." : "",
-             pic_state == PICTURE_SHOWN ? "\n\nD-pad or stylus: move\nL / R: zoom out / in\nX: save to the SD card" : "");
+             pic_state != PICTURE_SHOWN ? "" : strstr(what, "in 3D") && !strstr(what, "other models")
+             ? "\n\nLeft / Right: 3D focus (zoomed: move)\nL / R: zoom out / in\nX: save to the SD card"
+             : "\n\nD-pad or stylus: move\nL / R: zoom out / in\nX: save to the SD card");
     utf8_sanitize(dlg_text);
     dirty_bot = true;
 }
