@@ -39,7 +39,7 @@ These go before the first `[section]`.
 |---|---|---|
 | `sound` | `true` | Beep on mentions and private messages |
 | `open_chat` | `false` | Also when they arrive in the conversation you are looking at |
-| `led` | `"yellow"` | 3DS: colour of the notification light when they arrive while the lid is closed, until you open it. `"off"`, `"yellow"`, `"green"` or `"blue"`. The system uses green for StreetPass and blue for SpotPass. |
+| `led` | `"yellow"` | 3DS: colour in which the notification light pulses when they arrive while the lid is closed, until you open it. `"off"`, `"yellow"`, `"green"` or `"blue"`. The system uses green for StreetPass and blue for SpotPass. |
 
 ## `[preview]`
 

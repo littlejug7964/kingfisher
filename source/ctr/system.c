@@ -130,14 +130,16 @@ void led_show(int color)
 {
     static const u8 rgb[][3] = {{0, 0, 0}, {0xFF, 0x90, 0}, {0, 0xFF, 0}, {0, 0, 0xFF}};
     MCU_InfoLedPattern p = {0};
-    p.animation.ticksPerFrame = 8;      // half a second. Must not be 0
+    // A slow pulse like that of StreetPass: up and down in about two seconds, then a rest
+    static const u8 pulse[32] = {0, 1, 5, 16, 35, 64, 101, 143, 186, 222, 246, 255, 246, 222, 186, 143, 101, 64, 35, 16, 5, 1};
+    p.animation.ticksPerFrame = p.animation.frameTransitionDelay = 48;  // of 1/512 s, blending from one step to the next
+    p.animation.numLastFrameRepeats = 8;
     for (int i = 0; i < 32; i++)
-        if (i % 8 < 2)
-        {
-            p.redPattern[i] = rgb[color][0];
-            p.greenPattern[i] = rgb[color][1];
-            p.bluePattern[i] = rgb[color][2];
-        }
+    {
+        p.redPattern[i] = rgb[color][0] * pulse[i] / 255;
+        p.greenPattern[i] = rgb[color][1] * pulse[i] / 255;
+        p.bluePattern[i] = rgb[color][2] * pulse[i] / 255;
+    }
     if (R_FAILED(ctr_open_briefly(ptmSysmInit)))
         return;
     u32 *cmd = getThreadCommandBuffer();
