@@ -53,6 +53,7 @@ struct Conn
     Reach reach;
     uint32_t since;
     Ring  rx, tx;
+    int   tx_again;                 // bytes that the last mbedtls_ssl_write() has to be repeated with, or 0
     mbedtls_ssl_context ssl;
 };
 
@@ -102,6 +103,7 @@ Conn *net_open(const char *host, int port, bool tls, CertCheck check, Reach reac
         c->step = ST_RESOLVE;
         c->state = NET_CONNECTING;
         c->rx.head = c->rx.tail = c->tx.head = c->tx.tail = 0;
+        c->tx_again = 0;
         c->detail[0] = 0;
         c->closing = false;
         COMPILER_MEMORY_BARRIER();
@@ -546,8 +548,13 @@ static bool step_run(Conn *c)
     int n;
     while ((n = ring_peek(&c->tx, &p)) > 0)
     {
+        // Mbed TLS keeps a block that it could not send completely and wants to be asked for the same one again.
+        // Asked for more, it would say that all of that is sent
+        if (c->tx_again)
+            n = c->tx_again;
         int r = c->tls ? mbedtls_ssl_write(&c->ssl, (const u8 *)p, n) : bio_send(c, (const u8 *)p, n);
-        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE)
+        c->tx_again = r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE ? n : 0;
+        if (c->tx_again)
             break;
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3) && defined(MBEDTLS_SSL_SESSION_TICKETS)
         if (r == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)   // not an error
