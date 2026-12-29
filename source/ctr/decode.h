@@ -17,6 +17,16 @@ typedef struct
     bool moves;                         // a GIF with more frames; this is the first
 } Picture;
 
+// 3D photos (MPO) are two pictures in one file, and the first is what everyone else sees.
+// Returns where the one for the right eye starts, or 0
+size_t mpo_second(const uint8_t *data, size_t n);
+
+// By how many pixels the 3DS camera wants the left eye moved to the left, and the right eye the other way,
+// so that both meet at a comfortable depth. false: this JPEG says nothing about it
+bool photo_shift(const uint8_t *data, size_t n, int *shift);
+// Blanks the number of the console that took a photo, in both halves
+void photo_anonymous(uint8_t *data, size_t n);
+
 // What the first bytes say about a file. NULL: it can be decoded, else why not
 const char *picture_check(const uint8_t *data, size_t n);
 // Uses at most memory bytes, and makes what has more than pixels smaller while decoding. *stop can be set from outside to give up soon. NULL: done, else why not

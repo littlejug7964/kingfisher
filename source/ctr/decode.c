@@ -109,36 +109,130 @@ static unsigned number(const uint8_t *p, int n, bool little)
     return v;
 }
 
-// Phones leave photos lying on their side and say so in the Exif data: 1 to 8
-static int orientation(const uint8_t *d, size_t n)
+// The Exif data of a JPEG: a small TIFF file. NULL: none
+static const uint8_t *exif(const uint8_t *d, size_t n, size_t *size)
 {
     for (size_t i = 2; i + 4 <= n && d[i] == 0xFF && d[i + 1] != 0xDA;)
     {
         size_t len = number(d + i + 2, 2, false);
-        const uint8_t *e = d + i + 4;
         if (len < 2 || len > n - i - 2)
             break;
-        len -= 2;
-        if (d[i + 1] == 0xE1 && len > 14 && !memcmp(e, "Exif\0", 6))
+        if (d[i + 1] == 0xE1 && len > 16 && !memcmp(d + i + 4, "Exif\0", 6))
         {
-            e += 6;
-            len -= 6;
-            bool little = *e == 'I';
-            size_t at = number(e + 4, 4, little);
-            if (at > len - 2)
-                break;
-            unsigned count = number(e + at, 2, little);
-            for (at += 2; count-- && at + 12 <= len; at += 12)
-                if (number(e + at, 2, little) == 0x112)
-                {
-                    unsigned v = number(e + at + 8, 2, little);
-                    return v >= 1 && v <= 8 ? v : 1;
-                }
-            break;
+            *size = len - 8;
+            return d + i + 10;
         }
-        i += len + 4;
+        i += len + 2;
     }
-    return 1;
+    return NULL;
+}
+
+// Looks a tag up in the list at that place. Returns where its value is, or 0
+static size_t entry(const uint8_t *t, size_t size, size_t at, unsigned tag)
+{
+    bool little = *t == 'I';
+    if (size < 2 || at > size - 2)
+        return 0;
+    unsigned count = number(t + at, 2, little);
+    for (at += 2; count-- && at + 12 <= size; at += 12)
+        if (number(t + at, 2, little) == tag)
+            return at + 8;
+    return 0;
+}
+
+// Phones leave photos lying on their side and say so in the Exif data: 1 to 8
+static int orientation(const uint8_t *d, size_t n)
+{
+    size_t size, at;
+    const uint8_t *t = exif(d, n, &size);
+    if (!t || !(at = entry(t, size, number(t + 4, 4, *t == 'I'), 0x112)))
+        return 1;
+    unsigned v = number(t + at, 2, *t == 'I');
+    return v >= 1 && v <= 8 ? v : 1;
+}
+
+#define NOTE 0x2C                       // bytes of it that we look at
+
+// What the 3DS camera writes about a photo (3dbrew.org: Nintendo 3DS Camera). 0: nothing
+static size_t camera_note(const uint8_t *d, size_t n)
+{
+    size_t size, at;
+    const uint8_t *t = exif(d, n, &size);
+    if (!t)
+        return 0;
+    bool little = *t == 'I';
+    static const unsigned way[] = {0x8769, 0x927C, 0x1101};
+    at = number(t + 4, 4, little);
+    for (int i = 0; i < 3; i++)
+    {
+        if (!(at = entry(t, size, at, way[i])))
+            return 0;
+        at = number(t + at, 4, little);
+    }
+    return size < NOTE || at > size - NOTE || memcmp(t + at, "3DS1", 4) ? 0 : t + at - d;
+}
+
+bool photo_shift(const uint8_t *d, size_t n, int *shift)
+{
+    size_t at = camera_note(d, n);
+    float f;
+    if (!at)
+        return false;
+    memcpy(&f, d + at + 0x28, 4);       // always little endian, as we are
+    *shift = f > -200 && f < 200 ? (int)f : 0;
+    return true;
+}
+
+void photo_anonymous(uint8_t *d, size_t n)
+{
+    size_t second = mpo_second(d, n), at = camera_note(d, n);
+    if (at)
+        memset(d + at + 0x18, 0, 4);
+    if (second && (at = camera_note(d + second, n - second)))
+        memset(d + second + at + 0x18, 0, 4);
+}
+
+// ---------------------------------------------------------------- 3D photos
+
+// CIPA DC-007: an APP2 part of the first picture lists all of them
+size_t mpo_second(const uint8_t *d, size_t n)
+{
+    if (!is_jpeg(d, n))
+        return 0;
+    for (size_t i = 2; i + 4 <= n && d[i] == 0xFF && d[i + 1] != 0xDA;)
+    {
+        size_t len = number(d + i + 2, 2, false);
+        if (len < 2 || len > n - i - 2)
+            return 0;
+        const uint8_t *t = d + i + 8;               // offsets count from here
+        size_t left = len < 6 ? 0 : len - 6;
+        if (d[i + 1] == 0xE2 && left >= 10 && !memcmp(t - 4, "MPF", 4))
+        {
+            bool little = *t == 'I';
+            size_t at = number(t + 4, 4, little);
+            if (at > left - 2)
+                return 0;
+            unsigned count = number(t + at, 2, little);
+            for (at += 2; count-- && at + 12 <= left; at += 12)
+            {
+                if (number(t + at, 2, little) != 0xB002)
+                    continue;
+                size_t size = number(t + at + 4, 4, little), list = number(t + at + 8, 4, little);
+                if (size < 32 || list > left || left - list < 32)
+                    return 0;
+                // 16 bytes for each picture: kind, size, place. Others than stereo pairs are no concern
+                const uint8_t *e = t + list + 16;
+                size_t place = number(e + 8, 4, little), base = t - d;
+                if ((number(e, 4, little) & 0xFFFFFF) != 0x020002 || !place || place > n - base)
+                    return 0;
+                place += base;
+                return is_jpeg(d + place, n - place) ? place : 0;
+            }
+            return 0;
+        }
+        i += len + 2;
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------- smaller

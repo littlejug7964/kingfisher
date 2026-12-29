@@ -782,6 +782,66 @@ static bool dot_is(const Gif *g, int x, int y, uint32_t want)
     return (uint32_t)(p[0] << 16 | p[1] << 8 | p[2]) == want;
 }
 
+// Two grey pictures of 8 x 8, dark for the left eye and light for the right one, with notes of a 3DS camera
+static const uint8_t small_mpo[] = {
+    255,216,255,225,0,134,69,120,105,102,0,0,77,77,0,42,0,0,0,8,0,1,135,105,0,4,0,0,0,1,0,0,0,26,0,0,0,0,0,1,146,
+    124,0,7,0,0,0,82,0,0,0,44,0,0,0,0,0,1,17,1,0,7,0,0,0,64,0,0,0,62,0,0,0,0,51,68,83,49,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,222,173,190,239,0,0,0,0,0,0,0,0,0,0,0,0,0,0,57,66,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,
+    226,0,88,77,80,70,0,77,77,0,42,0,0,0,8,0,3,176,0,0,7,0,0,0,4,48,49,48,48,176,1,0,4,0,0,0,1,0,0,0,2,176,2,0,7,
+    0,0,0,32,0,0,0,50,0,0,0,0,32,2,0,2,0,0,1,111,0,0,0,0,0,0,0,0,0,2,0,2,0,0,1,21,0,0,0,221,0,0,0,0,255,219,0,67,
+    0,27,18,20,23,20,17,27,23,22,23,30,28,27,32,40,66,43,40,37,37,40,81,58,61,48,66,96,85,101,100,95,85,93,91,106,
+    120,153,129,106,113,144,115,91,93,133,181,134,144,158,163,171,173,171,103,128,188,201,186,166,199,153,168,171,
+    164,255,192,0,11,8,0,8,0,8,1,1,17,0,255,196,0,20,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,255,196,0,20,16,1,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,255,218,0,8,1,1,0,0,63,0,21,255,217,255,216,255,225,0,134,69,120,105,102,0,0,77,77,
+    0,42,0,0,0,8,0,1,135,105,0,4,0,0,0,1,0,0,0,26,0,0,0,0,0,1,146,124,0,7,0,0,0,82,0,0,0,44,0,0,0,0,0,1,17,1,0,7,
+    0,0,0,64,0,0,0,62,0,0,0,0,51,68,83,49,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,222,173,190,239,0,0,0,0,0,0,0,0,
+    0,0,0,0,205,204,76,193,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,219,0,67,0,27,18,20,23,20,17,27,23,22,23,
+    30,28,27,32,40,66,43,40,37,37,40,81,58,61,48,66,96,85,101,100,95,85,93,91,106,120,153,129,106,113,144,115,91,
+    93,133,181,134,144,158,163,171,173,171,103,128,188,201,186,166,199,153,168,171,164,255,192,0,11,8,0,8,0,8,1,1,
+    17,0,255,196,0,20,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,255,196,0,20,16,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,
+    218,0,8,1,1,0,0,63,0,97,255,217
+};
+
+static void test_mpo(void)
+{
+    size_t n = sizeof(small_mpo), at = mpo_second(small_mpo, n);
+    bool stop = false;
+    Picture p;
+    CHECK(at > 100 && at < n);
+    CHECK(!picture_decode(small_mpo, n, 16 << 20, PICTURE_PIXELS, &stop, &p) && p.w == 8 && abs(p.rgb[0] - 40) < 4);
+    free(p.rgb);
+    CHECK(!picture_decode(small_mpo + at, n - at, 16 << 20, PICTURE_PIXELS, &stop, &p) && p.w == 8 && abs(p.rgb[0] - 210) < 4);
+    free(p.rgb);
+    int shift = 0;
+    CHECK(photo_shift(small_mpo, n, &shift) && shift == 46 && photo_shift(small_mpo + at, n - at, &shift) && shift == -12);
+    CHECK(!photo_shift(small_jpg, sizeof(small_jpg), &shift) && !photo_shift(small_png, sizeof(small_png), &shift));
+    uint8_t *mine = malloc(n);
+    memcpy(mine, small_mpo, n);
+    photo_anonymous(mine, n);
+    int changed = 0;
+    for (size_t i = 0; i < n; i++)
+        changed += mine[i] != small_mpo[i];
+    CHECK(changed == 8 && !memmem(mine, n, "\xDE\xAD\xBE\xEF", 4));
+    free(mine);
+    CHECK(!mpo_second(small_jpg, sizeof(small_jpg)) && !mpo_second(small_png, sizeof(small_png)) && !mpo_second(small_mpo, 0));
+    for (int k = 0; k < 3; k++)
+        for (size_t i = 1; i < n; i++)
+        {
+            size_t len = k ? n : i;
+            uint8_t *copy = malloc(len);
+            memcpy(copy, small_mpo, len);
+            if (k)
+                copy[i] = k == 1 ? 0xFF : copy[i] ^ 0x80;
+            at = mpo_second(copy, len);
+            CHECK(at < len);
+            int shift = 0;
+            photo_shift(copy, len, &shift);
+            CHECK(shift > -200 && shift < 200);
+            photo_anonymous(copy, len);
+            free(copy);
+        }
+}
+
 static void test_gif(void)
 {
     int w, h;
@@ -913,7 +973,7 @@ int main(void)
     app_init();
     test_parse(); test_util();
     test_links(); test_public(); test_picture_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_previews();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_previews();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }
