@@ -609,6 +609,11 @@ static int gal_n, gal_at;               // gal_n: 0 unless choosing
 static Http *sending;
 static char send_note[140];             // why it did not work
 
+static bool cam, cam_inside;            // cam: it is on
+static int cam_flat = -1;               // -1: not asked for yet
+static bool shot;                       // the picture shown was just taken
+static CameraState cam_state;
+
 static int credits;                     // the page, from 1. 0: something else is shown
 
 static const char *const credit_pages[] = {
@@ -641,6 +646,16 @@ static void picture_say(const char *what)
     {
         str_copy(dlg_text, sizeof(dlg_text), credit_pages[credits - 1]);
         str_copy(dlg_ok, sizeof(dlg_ok), credits < CREDIT_PAGES ? "More" : "Again");
+        dirty_bot = true;
+        return;
+    }
+    if (shot)
+    {
+        const char *host = share_host(app.active ? app.active->srv : NULL), *h = host ? strstr(host, "://") + 3 : "";
+        snprintf(dlg_text, sizeof(dlg_text), "%s\nIt is on the SD card.\n\n%s\n\n%.*s%.*s", what, pic_url + 6, sending ? 0 : 99,
+                 send_note[0] ? send_note : host ? "A: send to " : "To send photos, open a chat of a server that takes files.",
+                 sending || send_note[0] ? 0 : (int)strcspn(h, "/"), h);
+        utf8_sanitize(dlg_text);
         dirty_bot = true;
         return;
     }
@@ -710,6 +725,58 @@ static void share_begin(void)
 }
 #endif
 
+static void camera_say(const char *why)
+{
+    str_copy(dlg_title, sizeof(dlg_title), "Camera");
+    if (cam_state == CAMERA_FAILED)
+        snprintf(dlg_text, sizeof(dlg_text), "%s", why ? why : "");
+    else
+        snprintf(dlg_text, sizeof(dlg_text), "%s\n\nA, L or R: take the photo\nY: %s camera\n%s",
+                 cam_state == CAMERA_STARTING ? "Starting..." : cam_state == CAMERA_TAKING ? "Hold still, then it is saved..."
+                 : cam_inside ? "Inner camera" : cam_flat ? "Outer camera" : "Outer cameras, in 3D",
+                 cam_inside ? "outer" : "inner", cam_inside ? "" : cam_flat ? "X: turn 3D on" : "X: turn 3D off");
+    str_copy(dlg_ok, sizeof(dlg_ok), cam_state == CAMERA_VIEW ? "Photo" : cam_state == CAMERA_FAILED ? "Try again" : "");
+    dlg_cancel = cam_state == CAMERA_TAKING ? NULL : "Close";
+    dirty_top = dirty_bot = true;
+}
+
+static void camera_show(void)
+{
+    if (cam_flat < 0)
+        cam_flat = !camera_likes_3d();
+    shot = false;
+    send_note[0] = 0;
+    picture_close();
+    mode = MODE_PICTURE;
+    cam = true;
+    cam_state = CAMERA_STARTING;
+    pic_state = PICTURE_SHOWN;          // so that nothing draws over it
+    camera_open(cam_inside, !cam_flat);
+    camera_say(NULL);
+}
+
+static void camera_frame(void)
+{
+    const char *why;
+    bool redraw;
+    CameraState now = camera_tick(&why, &redraw);
+    dirty_top |= redraw;
+    if (now == CAMERA_TAKEN)
+    {
+        cam = false;
+        camera_close();
+        shot = true;
+        picture_show(camera_photo());
+        str_copy(dlg_title, sizeof(dlg_title), "Your photo");
+    }
+    else if (now != cam_state)
+    {
+        cam_state = now;
+        pic_state = now == CAMERA_FAILED ? PICTURE_FAILED : PICTURE_SHOWN;
+        camera_say(why);
+    }
+}
+
 static void share_go(void)
 {
     const char *name = strrchr(pic_url, '/') + 1, *dot = strrchr(name, '.');
@@ -738,6 +805,8 @@ static void picture_leave(void)
     if (gal_n)
         gallery_close();
     gal_n = 0;
+    cam = shot = false;
+    camera_close();
     picture_close();
     mode = MODE_NORMAL;
     dirty_top = dirty_bot = true;
@@ -745,6 +814,11 @@ static void picture_leave(void)
 
 static void picture_frame(void)
 {
+    if (cam)
+    {
+        camera_frame();
+        return;
+    }
     static char said[340];
     char t[340];
     bool redraw = false;
@@ -796,7 +870,9 @@ static void picture_frame(void)
     pic_state = now;
     strcpy(said, t);
     dlg_cancel = sending || now == PICTURE_LOADING || now == PICTURE_DECODING ? "Cancel" : "Close";
-    str_copy(dlg_ok, sizeof(dlg_ok), now != PICTURE_SHOWN || sending ? "" : gal_n ? "Send" : "Zoom");
+    str_copy(dlg_ok, sizeof(dlg_ok), now != PICTURE_SHOWN || sending ? "" : shot ? (share_host(app.active ? app.active->srv : NULL) ? "Send" : "") : gal_n ? "Send" : "Zoom");
+    if (shot && !strcmp(dlg_cancel, "Close"))
+        dlg_cancel = "Camera";
     picture_say(t);
 }
 
@@ -812,6 +888,31 @@ static void picture_buttons(u32 down, u32 rep, u32 held)
             credits = (credits - 1 + go + CREDIT_PAGES) % CREDIT_PAGES + 1;
             picture_say("");
         }
+        return;
+    }
+    if (cam)
+    {
+        if (cam_state == CAMERA_TAKING)
+            return;
+        if (down & KEY_B)
+            picture_leave();
+        else if (down & (KEY_Y | KEY_X) || (cam_state == CAMERA_FAILED && (down & KEY_A)))
+        {
+            if (down & KEY_Y)
+                cam_inside = !cam_inside;
+            else if ((down & KEY_X) && !cam_inside)
+                cam_flat = !cam_flat;
+            camera_show();
+        }
+        else if (down & (KEY_A | KEY_L | KEY_R))
+            camera_shoot();
+        return;
+    }
+    if (shot)
+    {
+        if ((down & KEY_B) && sending) share_stop();
+        else if (down & KEY_B) camera_show();
+        else if ((down & KEY_A) && dlg_ok[0]) share_go();
         return;
     }
     if (gal_n)
@@ -1038,7 +1139,7 @@ typedef enum
     M_WIFI,
 #endif
 #ifdef __3DS__
-    M_SHARE, M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
+    M_CAMERA, M_SHARE, M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
 #endif
     M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
     M_READALL, M_UPDATE, M_HELP, M_CREDITS, M_DIAG, M_COUNT
@@ -1062,6 +1163,7 @@ static void menu_label(int i, char *o, size_t n, const char **value)
         case M_WIFI: str_copy(o, n, "Wi-Fi networks..."); break;
 #endif
 #ifdef __3DS__
+        case M_CAMERA: str_copy(o, n, "Take a photo..."); break;
         case M_SHARE: str_copy(o, n, "Share a picture..."); if (!share_host(s)) *value = "-"; break;
         case M_WIDE:
             str_copy(o, n, "800 pixel mode");
@@ -1142,6 +1244,7 @@ static void menu_run(int i)
         case M_WIFI: wifi_pick(); wifi_list = (List){0, 0}; mode = MODE_WIFI; break;
 #endif
 #ifdef __3DS__
+        case M_CAMERA: camera_show(); return;
         case M_SHARE: share_begin(); return;
         case M_WIDE:
             if (ctr_can_wide)
@@ -2129,7 +2232,7 @@ static void touch_held(int x, int y)
     if (mode == MODE_PICTURE)
     {
         dragging |= abs(x - pic_x) + abs(y - pic_y) > 4;
-        if (dragging && !gal_n && !credits)
+        if (dragging && !gal_n && !credits && !cam && !shot)
         {
             dirty_top |= picture_move(pic_x - x, pic_y - y);
             pic_x = x;
@@ -2365,6 +2468,7 @@ void ui_frame(void)
         light(0, 0);
         if (!closed && app.active)
             app.read_due = plat_ticks_ms() + 1500;
+        camera_pause(closed);
         dirty_top = dirty_bot = true;
     }
     if (closed)

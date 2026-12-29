@@ -119,6 +119,7 @@ AccessControlInfo:
     - APT:U
     - ac:u
     - am:net          # installs updates of itself
+    - cam:u
     - cfg:u
     - csnd:SND
     - fs:USER

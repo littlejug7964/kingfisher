@@ -83,7 +83,7 @@ void ui_draw_top(void)
     UiView v;
     ui_view(&v);
     preview_begin();
-    if (v.mode == MODE_PICTURE && picture_draw())
+    if (v.mode == MODE_PICTURE && (camera_draw() || picture_draw()))
     {
         gfx_present(0);
         return;

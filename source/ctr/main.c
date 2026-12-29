@@ -18,9 +18,15 @@ uint32_t plat_ticks_ms(void) { return svcGetSystemTick() / (SYSCLOCK_ARM11 / 100
 static void on_apt(APT_HookType hook, void *arg)
 {
     if (hook == APTHOOK_ONSUSPEND || hook == APTHOOK_ONEXIT)
+    {
         ctr_wifi_hold(false);           // ctr_link_tick() takes it back
+        camera_pause(true);
+    }
     if (hook == APTHOOK_ONRESTORE || hook == APTHOOK_ONWAKEUP)
+    {
+        camera_pause(false);
         ui_dirty();                     // back from the HOME Menu
+    }
 }
 
 int main(int argc, char **argv)
@@ -61,6 +67,7 @@ int main(int argc, char **argv)
     // Say goodbye properly before the sockets go away
     for (Server *s = app.servers; s; s = s->next)
         server_disconnect(s, NULL);
+    camera_close();
     ctr_load_end();
     ctr_net_stop();
     gfxExit();

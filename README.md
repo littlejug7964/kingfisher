@@ -122,6 +122,10 @@ ask, because whoever keeps the picture sees your IP address. X saves it as it wa
 3D photos (`.mpo`, as the camera of the 3DS takes them) show in 3D on every 3DS that can, others show them flat. Left /
 Right changes the 3D focus. The 800 pixel mode pauses meanwhile, since the screen can only do one or the other.
 
+Taking photos (3DS): **Menu > Take a photo**. A, L or R takes it, Y changes between the outer and the inner cameras, X
+turns 3D on or off. Each photo is saved in `3ds/kingfisher/pictures` on the SD card, and then A can send it as below. Our
+photos hold neither the number of your console nor where you are; the name of the file has the date and time.
+
 Sharing pictures (3DS): **Menu > Share a picture** goes through the photos on the SD card, newest first. A sends one to
 your server or bouncer and puts the link into the input line. It has to take files: with soju, set `file-upload` and an
 HTTP listener. Anyone with the link can see the picture. A 3D photo is flat for people with other programs. The number

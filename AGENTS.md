@@ -120,7 +120,10 @@ Understand and retest these before touching them:
   doesn't. Never change its `UniqueId`.
 - **`__ctru_linear_heap_size`** in `source/ctr/load.c` is small on purpose. By default half the memory of an
   old 3DS goes to the GPU, and photos would not fit into the rest.
-- **On 3DS exit** the picture decoder and the network thread must have stopped before sockets and memory go away.
+- **3DS cameras** (`source/ctr/camera.c`): `OUT1` is the right eye and `OUT2` the left one, although an example of
+  libctru draws them the other way round. All calls stay in the camera thread, and it lets go of the cameras while the
+  HOME Menu is open. Emulators only show still pictures, so check changes on a console.
+- **On 3DS exit** the camera, the picture decoder and the network thread must have stopped before sockets and memory go away.
 - **soju history** can have timestamps of whole seconds, so pages overlap and duplicates are removed.
 - **TLS 1.3 session tickets** make Mbed TLS return `-0x7B00`. That is not an error.
 - **Mbed TLS for the 3DS** is built by `tools/mbedtls-3ds.sh`, because the devkitPro package has no

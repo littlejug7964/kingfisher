@@ -163,4 +163,16 @@ const u8 *picture_file(int *size);      // to share it: without the number of th
 int  gallery_open(void);                // looks for pictures on the SD card, returns how many
 const char *gallery_name(int i);        // with its folder, newest first
 void gallery_close(void);
+
+// ---------------------------------------------------------------- taking photos (3DS: camera.c)
+
+typedef enum { CAMERA_OFF, CAMERA_STARTING, CAMERA_VIEW, CAMERA_TAKING, CAMERA_TAKEN, CAMERA_FAILED } CameraState;
+bool camera_likes_3d(void);             // photos are in 3D unless turned off: this console can show them
+void camera_open(bool inside, bool in_3d);      // in_3d: with both outer cameras
+void camera_close(void);
+void camera_pause(bool pause);          // while the lid is closed or the HOME Menu is open
+void camera_shoot(void);
+CameraState camera_tick(const char **why, bool *redraw);        // every frame while open; why: it failed
+const char *camera_photo(void);         // where it was saved, once taken
+bool camera_draw(void);                 // like picture_draw()
 bool picture_draw(void);                // on the whole top screen; false while there is nothing to show

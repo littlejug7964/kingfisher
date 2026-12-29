@@ -65,6 +65,13 @@ static void draw_cat(void)
 
 PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)size; (void)redraw; *text = 0; return cat ? PICTURE_SHOWN : PICTURE_NONE; }
 bool picture_behind(void) { return false; }
+bool camera_likes_3d(void) { return false; }
+void camera_open(bool inside, bool in_3d) { (void)inside; (void)in_3d; }
+void camera_close(void) {}
+void camera_pause(bool pause) { (void)pause; }
+void camera_shoot(void) {}
+CameraState camera_tick(const char **why, bool *redraw) { *why = NULL; *redraw = false; return CAMERA_OFF; }
+const char *camera_photo(void) { return ""; }
 void picture_save(const char *url) { (void)url; }
 const u8 *picture_file(int *size) { *size = 0; return NULL; }
 int gallery_open(void) { return 0; }
