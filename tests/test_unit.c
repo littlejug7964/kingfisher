@@ -968,13 +968,96 @@ static void test_picture(void)
     CHECK(picture_check((const uint8_t *)"", 0) != NULL);
 }
 
+static char post_got[70000];
+static int post_n;
+static const char *post_answer;
+static bool post_early;             // answers without waiting for the file
+
+static void *post_server(void *arg)
+{
+    int c = accept(*(int *)arg, NULL, NULL), r, want = 1 << 30;
+    post_n = 0;
+    while (post_n < want && (r = read(c, post_got + post_n, sizeof(post_got) - 1 - post_n)) > 0)
+    {
+        post_got[post_n += r] = 0;
+        char *end = strstr(post_got, "\r\n\r\n"), *len = strstr(post_got, "Content-Length: ");
+        if (end && len)
+            want = post_early ? 0 : end + 4 - post_got + atoi(len + 16);
+    }
+    if (write(c, post_answer, strlen(post_answer)) < 0)
+        perror("post_server");
+    close(c);
+    return NULL;
+}
+
+static HttpInfo post(Server *s, const char *answer, bool early, char *where)
+{
+    int l = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    socklen_t al = sizeof(a);
+    bind(l, (void *)&a, sizeof(a)); listen(l, 1); getsockname(l, (void *)&a, &al);
+    char host[60];
+    snprintf(host, sizeof(host), "http://127.0.0.1:%d/uploads", ntohs(a.sin_port));
+    share_offer(s, host);
+    post_answer = answer;
+    post_early = early;
+    pthread_t t;
+    pthread_create(&t, NULL, post_server, &l);
+    Http *h = share_send(s, "my \"photo\"\r\nX: 1/\xC3\xA9.jpg", "image/jpeg", (const uint8_t *)big_body, 60000);
+    const HttpInfo *i;
+    while ((i = http_poll(h, NULL))->state == HTTP_BUSY)
+        usleep(500);
+    HttpInfo r = *i;
+    char *u = http_location(h);
+    snprintf(where, 300, "%s", u ? u : "");
+    free(u);
+    http_free(h);
+    pthread_join(t, NULL);
+    close(l);
+    return r;
+}
+
+static void test_share(void)
+{
+    ServerConf c = {.name = (char *)"x", .host = (char *)"x", .sasl_user = (char *)"ann/net@ds", .sasl_pass = (char *)"p:w", .use_tls = true};
+    Server *s = server_new(&c, NULL, NULL);
+    char u[300], here[300];
+    s->caps_ls = CAP_BOUNCER;
+    CHECK(!share_host(s) && !share_host(NULL));
+    share_offer(s, "http://a.org/uploads"); CHECK(!share_host(s));              // no password in the clear
+    share_offer(s, "https://a.org/up\r\nX: 1"); CHECK(!share_host(s));
+    share_offer(s, "ftp://a.org/"); CHECK(!share_host(s));
+    share_offer(s, "https://a.org/uploads"); EQ(share_host(s), "https://a.org/uploads");
+    Server *child = server_new(&c, s, "1");
+    EQ(share_host(child), "https://a.org/uploads");
+#define OURS(x) share_is_ours(x, strlen(x))
+    CHECK(OURS("https://a.org/uploads/ann/1.jpg") && !OURS("https://a.org/uploadsx/1.jpg") && !OURS("https://b.org/uploads/1.jpg") && !OURS("https://a.org/uploads"));
+    server_remove(child);
+
+    c.use_tls = false;
+    HttpInfo r = post(s, "HTTP/1.1 201 Created\r\nLocation: /uploads/ann/1-x.jpg\r\nContent-Length: 0\r\n\r\n", false, u);
+    CHECK(r.state == HTTP_DONE && r.sent == 60000);
+    snprintf(here, sizeof(here), "%s/ann/1-x.jpg", share_host(s)); EQ(u, here);
+    const char *body = strstr(post_got, "\r\n\r\n") + 4;
+    CHECK(!strncmp(post_got, "POST /uploads HTTP/1.1\r\n", 24) && !memcmp(body, big_body, 60000));
+    CHECK(strstr(post_got, "\r\nAuthorization: Basic YW5uOnA6dw==\r\n"));                 // ann:p:w
+    CHECK(strstr(post_got, "\r\nContent-Disposition: attachment; filename=\"my__photo___X:_1___.jpg\"\r\n"));
+    CHECK(strstr(post_got, "\r\nContent-Type: image/jpeg\r\n"));
+    r = post(s, "HTTP/1.1 201 Created\r\nLocation: https://b.org/1.jpg\r\n\r\n", false, u); CHECK(r.state == HTTP_DONE); EQ(u, "https://b.org/1.jpg");
+    r = post(s, "HTTP/1.1 201 Created\r\n\r\n", false, u); CHECK(r.state == HTTP_FAILED);
+    r = post(s, "HTTP/1.1 302 Found\r\nLocation: http://b.org/\r\n\r\n", false, u); CHECK(r.state == HTTP_FAILED);
+    r = post(s, "HTTP/1.1 403 Forbidden\r\n\r\nno", false, u); EQ(r.error, "The server refused the login");
+    r = post(s, "HTTP/1.1 413 Too Large\r\n\r\n", false, u); EQ(r.error, "The file is too large for the server");
+    server_remove(s);
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
     app_init();
     test_parse(); test_util();
     test_links(); test_public(); test_picture_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_previews();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_previews(); test_share();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

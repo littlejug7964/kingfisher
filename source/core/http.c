@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Just enough HTTP to download a file: GET, redirects, one connection per
-// request. Polled every frame, never blocks.
+// Just enough HTTP to download a file, or to send one: GET, redirects, POST,
+// one connection per request. Polled every frame, never blocks.
 #include "core.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +22,9 @@ struct Http
     int  piece;                     // what is left of this one
     int  redirects;
     int  limit;                     // refuse anything larger
+    char *head;                     // POST: more header lines; NULL: GET
+    const uint8_t *post;
+    int  post_len;
     uint32_t heard;
     int  line_len;
     char line[URL_MAX + 40];
@@ -66,6 +69,7 @@ static bool open_url(Http *h)
     h->piece = 0;
     h->line_len = 0;
     h->info.status = 0;
+    h->info.sent = 0;
     h->info.size = -1;
     h->heard = plat_ticks_ms();
     h->conn = net_open(host, port, tls, CERT_STRICT, h->reach);
@@ -87,6 +91,41 @@ Http *http_get(const char *url, int limit, Reach reach)
     return h;
 }
 
+Http *http_post(const char *url, const char *head, const uint8_t *data, int n)
+{
+    Http *h = calloc(1, sizeof(*h));
+    if (!h)
+        return NULL;
+    h->url = kf_strdup(url);
+    h->head = kf_strdup(head);
+    h->post = data;
+    h->post_len = n;
+    if (!open_url(h))
+        failed(h, "Bad address");
+    return h;
+}
+
+// next, seen from url. NULL: it makes no sense
+static char *absolute(const Http *h)
+{
+    const char *to = h->next;
+    if (!to || !*to)
+        return NULL;
+    if (to[0] != '/')
+        return strstr(to, "://") ? kf_strdup(to) : NULL;
+    // Same server, or with a second / only the same scheme
+    const char *host = strstr(h->url, "://") + 3;
+    int n = to[1] == '/' ? host - 2 - h->url : strchr(host, '/') - h->url;
+    char *full = malloc(n + strlen(to) + 1);
+    if (!full)
+        return NULL;
+    memcpy(full, h->url, n);
+    strcpy(full + n, to);
+    return full;
+}
+
+char *http_location(const Http *h) { return absolute(h); }
+
 void http_free(Http *h)
 {
     if (!h)
@@ -94,19 +133,26 @@ void http_free(Http *h)
     hang_up(h);
     free(h->url);
     free(h->next);
+    if (h->head)                    // there is a password in it
+        memset(h->head, 0, strlen(h->head));
+    free(h->head);
     free(h);
 }
 
 static void send_request(Http *h)
 {
     const char *host = strstr(h->url, "://") + 3, *path = strchr(host, '/');
-    int size = strlen(h->url) + 200;
+    int size = strlen(h->url) + 260 + (h->head ? strlen(h->head) : 0);
     char *t = malloc(size);
     if (!t)
         return;
-    int n = snprintf(t, size, "GET %s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: " APP_NAME "/" APP_VERSION
-                     "\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, (int)(path - host), host);
+    int n = snprintf(t, size, "%s %s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: " APP_NAME "/" APP_VERSION
+                     "\r\nAccept: */*\r\nConnection: close\r\n", h->head ? "POST" : "GET", path, (int)(path - host), host);
+    if (h->head)
+        n += snprintf(t + n, size - n, "Content-Length: %d\r\n%s", h->post_len, h->head);
+    n += snprintf(t + n, size - n, "\r\n");
     h->sent = net_write(h->conn, t, n);
+    memset(t, 0, n);
     free(t);
 }
 
@@ -118,29 +164,39 @@ static void redirect(Http *h)
         return;
     }
     hang_up(h);
-    if (h->next[0] == '/')          // same server, or with a second / only the same scheme
+    char *to = absolute(h);
+    if (to)
     {
-        char *host = strstr(h->url, "://") + 3;
-        int n = h->next[1] == '/' ? host - 2 - h->url : strchr(host, '/') - h->url;
-        char *full = malloc(n + strlen(h->next) + 1);
-        if (!full)
-            return;
-        memcpy(full, h->url, n);
-        strcpy(full + n, h->next);
-        str_set(&h->next, full);
-        free(full);
+        free(h->url);
+        h->url = to;
     }
-    free(h->url);
-    h->url = h->next;
-    h->next = NULL;
-    if (!open_url(h))
+    str_set(&h->next, NULL);
+    if (!to || !open_url(h))
         failed(h, "The server sent us to a bad address");
+}
+
+// No redirects here: the password is for this server only
+static void post_done(Http *h)
+{
+    int s = h->info.status;
+    char t[60];
+    if (s == 201 && h->next)
+    {
+        h->info.state = HTTP_DONE;      // what follows is of no interest
+        return;
+    }
+    snprintf(t, sizeof(t), "The server answered with error %d", s);
+    failed(h, s == 100 ? "The answer made no sense" : s == 401 || s == 403 ? "The server refused the login"
+              : s == 404 || s == 405 ? "The server does not take files" : s == 413 ? "The file is too large for the server"
+              : s < 300 ? "The server did not say where the file is" : t);
 }
 
 static void header_done(Http *h)
 {
     int s = h->info.status;
-    if (s == 301 || s == 302 || s == 303 || s == 307 || s == 308)
+    if (h->head)
+        post_done(h);
+    else if (s == 301 || s == 302 || s == 303 || s == 307 || s == 308)
         redirect(h);
     else if (s != 200)
     {
@@ -218,6 +274,15 @@ const HttpInfo *http_poll(Http *h, bool (*sink)(const char *data, int n))
         NetState state = net_state(h->conn, &why);
         if (state == NET_UP && !h->sent)
             send_request(h);
+        // As much as the connection takes; the rest in the next frames
+        for (int k; h->sent && state == NET_UP && h->info.sent < h->post_len; h->info.sent += k)
+        {
+            k = h->post_len - h->info.sent;
+            k = k < 2048 ? k : 2048;
+            if (!net_write(h->conn, (const char *)h->post + h->info.sent, k))
+                break;
+            h->heard = plat_ticks_ms();
+        }
         int n = net_read(h->conn, buf, sizeof(buf));
         if (n <= 0)
         {

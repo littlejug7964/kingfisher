@@ -59,6 +59,8 @@ make -C tests test_live # needs the soju and ergo servers described in test_live
   dropped, but never crash the client.
 - What loads without being asked for, such as previews, must use `REACH_PUBLIC`: other people choose those
   addresses and could make the console talk to devices at home.
+- Files are shared with the login of the bouncer (`share.c`). It must never go to another server, so no redirects,
+  and never in the clear if the IRC connection is protected.
 - Don't use `assert` for bad input. It is only for mistakes in our own code.
 - Never weaken certificate checks: no skipped verification, ignored dates or automatic trust. The
   only ways round them are the fingerprint dialog and `dangerously_accept_invalid_certs`, both

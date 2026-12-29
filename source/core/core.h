@@ -269,6 +269,7 @@ typedef struct Server
     bool    ready;              // MOTD finished
     char    chantypes[8], prefix_modes[12], prefix_chars[12], statusmsg[8];
     int     hist_limit;
+    char   *filehost;           // takes files; NULL: does not
     bool    casemap_ascii;
     bool    away;
 
@@ -367,16 +368,20 @@ bool    chanlist_numeric(Server *s, int n, const char *name, const char *users, 
 void    chanlist_tick(void);
 bool    chanlist_nudge_reply(Server *s, const char *nick, const char *target, const char *text);
 
-// downloads (http.c)
+// files from and to web servers (http.c)
 typedef enum { HTTP_BUSY, HTTP_DONE, HTTP_FAILED } HttpState;
 typedef struct
 {
     HttpState state;
     int  status;                // 0 until the server answered
     int  size, got;             // bytes; size is -1 while unknown
+    int  sent;                  // of what http_post() sends
     char error[120];
 } HttpInfo;
 typedef struct Http Http;
+// data has to stay until http_free(). head: more header lines, each with \r\n
+Http   *http_post(const char *url, const char *head, const uint8_t *data, int n);
+char   *http_location(const Http *h);           // where the server put it, once done; malloc'd, or NULL
 Http   *http_get(const char *url, int limit, Reach reach);      // NULL: no memory
 const HttpInfo *http_poll(Http *h, bool (*sink)(const char *data, int n));  // sink: false stops
 void    http_free(Http *h);
@@ -405,6 +410,12 @@ void    closed_load(const char *text);
 void    closed_add(const Buffer *b);
 void    closed_forget(const Server *s, const char *nick);
 bool    closed_has(const Server *s, const char *nick, int64_t latest);
+
+// sharing files over the server or bouncer (share.c)
+void    share_offer(Server *s, const char *url);        // from ISUPPORT
+const char *share_host(const Server *s);                // where files go to; NULL: nowhere
+bool    share_is_ours(const char *url, int len);        // a file on one of our own servers
+Http   *share_send(const Server *s, const char *name, const char *type, const uint8_t *data, int n);
 
 // files from other people (dcc.c)
 typedef enum { DCC_IDLE, DCC_OFFERED, DCC_RUNNING } DccState;

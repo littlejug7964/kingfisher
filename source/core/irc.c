@@ -230,6 +230,7 @@ void server_remove(Server *s)
     chanlist_drop(s, NULL);
     dcc_forget(s);
     free(s->netid);
+    free(s->filehost);
     free(s->name);
     free(s->rx);
     free(s->upstream);
@@ -253,6 +254,7 @@ static void start_connection(Server *s)
     s->caps = s->caps_ls = 0;
     s->cap_retry_single = s->sasl_started = s->sasl_ok = s->cap_done = s->no_cap = false;
     s->cap_pending = 0;
+    str_set(&s->filehost, NULL);
     s->ready = false;
     s->ping_out = false;
     s->last_rx = plat_ticks_ms();
@@ -1104,6 +1106,8 @@ static void on_isupport(Server *s, IrcMsg *m)
             str_copy(s->elist, sizeof(s->elist), v);
         else if (is(k, "CASEMAPPING"))
             s->casemap_ascii = is(v, "ascii") || is(v, "rfc7613");
+        else if (is(k, "soju.im/FILEHOST") || is(k, "draft/FILEHOST"))
+            share_offer(s, v);
         else if (is(k, "CHATHISTORY") || is(k, "draft/CHATHISTORY"))
             s->hist_limit = atoi(v);
         else if (is(k, "PREFIX") && *v == '(')
