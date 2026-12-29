@@ -7,6 +7,7 @@
 #include "gif.h"
 #include "load.h"
 #include "screen.h"
+#include "cat_bin.h"                    // a JPEG
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -91,7 +92,7 @@ static bool save_some(void)
 void picture_save(const char *url)
 {
     char name[90], raw[300];
-    if (state != PICTURE_SHOWN || out || saved[0])
+    if (state != PICTURE_SHOWN || out || saved[0] || !strcmp(url, CREDITS))
         return;
     // The last part of the address, without %20 and the like
     int n = strcspn(url, "?#"), from = n, o = 0;
@@ -167,6 +168,22 @@ static void show(void)
 void picture_open(const char *url)
 {
     picture_close();
+    if (!strcmp(url, CREDITS))
+    {
+        static const volatile bool never;
+        drop();
+        if (!(file = malloc(file_len = cat_bin_size)))
+            return;
+        memcpy(file, cat_bin, file_len);
+        if (work(file, file_len, 16 << 20, &never))
+        {
+            free(file);
+            file = NULL;
+        }
+        else
+            show();
+        return;
+    }
     state = PICTURE_LOADING;
     if (!strncmp(url, "sdmc:/", 6))
         load_open_card(url, MAX_FILE, &job);

@@ -591,8 +591,41 @@ static int gal_n, gal_at;               // gal_n: 0 unless choosing
 static Http *sending;
 static char send_note[140];             // why it did not work
 
+static int credits;                     // the page, from 1. 0: something else is shown
+
+static const char *const credit_pages[] = {
+    "Kitten\nMuch loved, and much missed.\n\n\n"
+    APP_NAME " " APP_VERSION "\nby littlejug7964 and Claude,\ntested by Kaiser Gummi\n\ngithub.com/littlejug7964/kingfisher",
+    "With thanks to\n\n"
+    "soju, the bouncer this was made for,\nby Simon Ser and contributors\n\n"
+    "Halloy, whose ideas we follow\n"
+#ifdef __3DS__
+    "3dbrew.org, for how the 3DS works\n"
+#endif
+    "Ferra, for the default colours",
+    "Inside this program\n\n"
+#ifdef __3DS__
+    "libctru (Zlib)\nMbed TLS (Apache-2.0)\nstb_image by Sean Barrett (MIT)\n"
+    "Iosevka by Belleve Invis (OFL 1.1)\n"
+#else
+    "BlocksDS, libnds, DSWiFi\n(Zlib, MIT and others)\nlwIP and picolibc (BSD)\nMbed TLS (Apache-2.0)\n"
+#endif
+    "Misc-fixed fonts (public domain)\nMozilla's certificates (MPL-2.0)",
+#ifdef __3DS__
+    "In the HOME Menu\n\nThe call of a common kingfisher,\nrecorded by Sebastien Wilmet (CC0),\nxeno-canto.org/761008",
+#endif
+};
+#define CREDIT_PAGES (int)(sizeof(credit_pages) / sizeof(*credit_pages))
+
 static void picture_say(const char *what)
 {
+    if (credits)
+    {
+        str_copy(dlg_text, sizeof(dlg_text), credit_pages[credits - 1]);
+        str_copy(dlg_ok, sizeof(dlg_ok), credits < CREDIT_PAGES ? "More" : "Again");
+        dirty_bot = true;
+        return;
+    }
     if (gal_n)
     {
         // Without "sdmc:/"
@@ -623,6 +656,14 @@ static void picture_show(const char *url)
     picture_say("Connecting...");
     picture_open(url);
     mode = MODE_PICTURE;
+}
+
+static void credits_show(void)
+{
+    credits = 1;
+    picture_show(CREDITS);
+    str_copy(dlg_title, sizeof(dlg_title), "Credits");
+    dirty_top = true;
 }
 
 static void share_show(int at)
@@ -675,6 +716,7 @@ static void share_stop(void)
 static void picture_leave(void)
 {
     share_stop();
+    credits = 0;
     if (gal_n)
         gallery_close();
     gal_n = 0;
@@ -742,6 +784,18 @@ static void picture_frame(void)
 
 static void picture_buttons(u32 down, u32 rep, u32 held)
 {
+    if (credits)
+    {
+        int go = !!(down & (KEY_A | KEY_RIGHT)) - !!(down & KEY_LEFT);
+        if (down & KEY_B)
+            picture_leave();
+        else if (go)
+        {
+            credits = (credits - 1 + go + CREDIT_PAGES) % CREDIT_PAGES + 1;
+            picture_say("");
+        }
+        return;
+    }
     if (gal_n)
     {
         int go = !!(rep & KEY_RIGHT) - !!(rep & KEY_LEFT) + 10 * (!!(rep & KEY_R) - !!(rep & KEY_L));
@@ -969,7 +1023,7 @@ typedef enum
     M_SHARE, M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
 #endif
     M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
-    M_READALL, M_UPDATE, M_HELP, M_DIAG, M_COUNT
+    M_READALL, M_UPDATE, M_HELP, M_CREDITS, M_DIAG, M_COUNT
 } MenuItem;
 
 static void menu_label(int i, char *o, size_t n, const char **value)
@@ -1017,6 +1071,7 @@ static void menu_label(int i, char *o, size_t n, const char **value)
                      : update.state == UP_CURRENT ? "up to date" : "";
             break;
         case M_HELP: str_copy(o, n, "Buttons and commands"); break;
+        case M_CREDITS: str_copy(o, n, "Credits"); break;
         default: str_copy(o, n, "Diagnostics"); break;
     }
 }
@@ -1131,6 +1186,7 @@ static void menu_run(int i)
             else
                 update_check(true);
             break;
+        case M_CREDITS: credits_show(); return;
         case M_HELP:
             buffer_add(app.active, MSG_INFO, 0, app_utc_ms(), "", "", help);
             app_input(app.active, "/help");
@@ -2040,7 +2096,7 @@ static void touch_held(int x, int y)
     if (mode == MODE_PICTURE)
     {
         dragging |= abs(x - pic_x) + abs(y - pic_y) > 4;
-        if (dragging && !gal_n)
+        if (dragging && !gal_n && !credits)
         {
             dirty_top |= picture_move(pic_x - x, pic_y - y);
             pic_x = x;

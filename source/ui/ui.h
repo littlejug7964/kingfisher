@@ -150,7 +150,8 @@ void preview_begin(void);               // before the top screen is drawn, whate
 
 typedef enum { PICTURE_NONE, PICTURE_LOADING, PICTURE_DECODING, PICTURE_SHOWN, PICTURE_FAILED } PictureState;
 bool picture_can(void);                 // false: this console has no memory for it, the rest does nothing
-// Or the path of a file, from "sdmc:/" on
+// Or the path of a file, from "sdmc:/" on, or CREDITS for the photo on that page (on every console)
+#define CREDITS "credits"
 void picture_open(const char *url);
 void picture_close(void);
 PictureState picture_tick(char *text, size_t size, bool *redraw);   // every frame while open; text: what to say about it

@@ -252,3 +252,5 @@ Halloy, soju or Nintendo.
 
 The call in the HOME Menu banner is a common kingfisher recorded by Sebastien Wilmet, public domain (CC0):
 [xeno-canto XC761008](https://xeno-canto.org/761008).
+
+The photo on the credits page is Kitten, much missed.

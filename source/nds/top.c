@@ -3,6 +3,7 @@
 #include "../ui/ui.h"
 #include <stdio.h>
 #include <string.h>
+#include "cat-ds_bin.h"
 
 #define TOP_H   15
 #define STAT_H  10
@@ -44,9 +45,25 @@ void preview_animate(void) {}
 bool preview_tick(void) { return false; }
 
 bool picture_can(void) { return false; }
-void picture_open(const char *url) { (void)url; }
-void picture_close(void) {}
-PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)text; (void)size; (void)redraw; return PICTURE_NONE; }
+// But one is always here: width, height, 256 colours, one byte per pixel
+static bool cat;
+void picture_open(const char *url) { cat = !strcmp(url, CREDITS); }
+void picture_close(void) { cat = false; }
+
+static void draw_cat(void)
+{
+    const u16 *p = (const u16 *)cat_ds_bin;
+    int w = p[0], h = p[1];
+    const u16 *colors = p + 2;
+    const u8 *dot = (const u8 *)(colors + 256);
+    gfx_fill(0, 0, 256, 192, theme.background);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            gfx_fill((256 - w) / 2 + x, 14 + y, 1, 1, colors[*dot++]);
+    gfx_center(font_ui, 0, 14 + h + 10, 256, "Kitten", theme.text, AT_BOLD);
+}
+
+PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)size; (void)redraw; *text = 0; return cat ? PICTURE_SHOWN : PICTURE_NONE; }
 bool picture_behind(void) { return false; }
 void picture_save(const char *url) { (void)url; }
 const u8 *picture_file(int *size) { *size = 0; return NULL; }
@@ -64,6 +81,12 @@ void ui_draw_top(void)
     if (v.mode == MODE_FORM)
     {
         draw_form(&v);
+        gfx_present(0);
+        return;
+    }
+    if (v.mode == MODE_PICTURE && cat)
+    {
+        draw_cat();
         gfx_present(0);
         return;
     }

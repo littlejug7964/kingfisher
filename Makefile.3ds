@@ -14,9 +14,9 @@ BUILD	:= build/ctr
 MBED	:= $(BUILD)/mbedtls
 
 SRC	:= $(wildcard source/core/*.c source/ui/*.c source/net/*.c source/ctr/*.c)
-BIN	:= $(wildcard source/ctr/fonts/*.bin) assets/roots.bin
+BIN	:= $(wildcard source/ctr/fonts/*.bin) source/ctr/cat.bin assets/roots.bin
 OBJ	:= $(SRC:%.c=$(BUILD)/%.o) $(patsubst %.bin,$(BUILD)/bin/%_bin.o,$(notdir $(BIN)))
-VPATH	:= source/ctr/fonts assets
+VPATH	:= source/ctr/fonts source/ctr assets
 
 ARCH	:= -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS	:= -std=gnu17 -g -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -mword-relocations -ffunction-sections \
