@@ -11,6 +11,7 @@
 // The only parts of the 3DS code that run here
 #include "../source/ctr/gif.c"
 #include "../source/ctr/decode.c"
+#include "../source/ctr/encode.c"
 
 static int fails, checks;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -843,6 +844,48 @@ static void test_mpo(void)
         }
 }
 
+// What our camera makes must be readable by our viewer
+static void test_camera(void)
+{
+    enum { W = 320, H = 240 };
+    uint16_t *eye[2] = {malloc(W * H * 2), malloc(W * H * 2)};
+    for (int to = -40; to <= 60; to += 50)
+    {
+        // Blocks of different grey. In the right eye all is moved by to, and 2 down
+        for (int e = 0; e < 2; e++)
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    unsigned u = (x - e * to + W) / 9, v = (y - e * 2 + H) / 7, g = (u * 7919 ^ v * 104729) * 2654435761u >> 27;
+                    eye[e][y * W + x] = g << 11 | g << 6 | g;
+                }
+        int dx, dy, n, shift = 99;
+        photo_align(eye[0], eye[1], W, H, &dx, &dy);
+        CHECK(dx == to && dy == 2);
+        uint8_t *f = photo_make(eye[0], eye[1], W, H, &n);
+        size_t at = f ? mpo_second(f, n) : 0;
+        CHECK(at > 100 && (int)at < n && photo_shift(f + at, n - at, &shift) && shift == -to * 43 / 100);
+        for (int e = 0; e < 2 && at; e++)
+        {
+            bool stop = false;
+            Picture p;
+            CHECK(!picture_decode(f + at * e, n - at * e, 16 << 20, PICTURE_PIXELS, &stop, &p) && p.w == W && p.h == H);
+            // The second one was moved up to match
+            int64_t off = 0;
+            for (int i = W * 10; i < W * (H - 10); i++)
+                off += abs(p.rgb[i * 3 + 1] - ((eye[e][i + e * 2 * W] >> 5 & 63) << 2));
+            CHECK(off / (W * (H - 20)) < 12);
+            free(p.rgb);
+        }
+        free(f);
+        f = photo_make(eye[0], NULL, W, H, &n);
+        CHECK(f && !mpo_second(f, n) && is_jpeg(f, n));
+        free(f);
+    }
+    free(eye[0]);
+    free(eye[1]);
+}
+
 static void test_gif(void)
 {
     int w, h;
@@ -1057,7 +1100,7 @@ int main(void)
     app_init();
     test_parse(); test_util();
     test_links(); test_public(); test_picture_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_previews(); test_share();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_camera(); test_previews(); test_share();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

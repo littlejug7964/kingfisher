@@ -623,7 +623,7 @@ static const char *const credit_pages[] = {
     "Ferra, for the default colours",
     "Inside this program\n\n"
 #ifdef __3DS__
-    "libctru (Zlib)\nMbed TLS (Apache-2.0)\nstb_image by Sean Barrett (MIT)\n"
+    "libctru (Zlib)\nMbed TLS (Apache-2.0)\nstb libraries by Sean Barrett (MIT)\n"
     "Iosevka by Belleve Invis (OFL 1.1)\n"
 #else
     "BlocksDS, libnds, DSWiFi\n(Zlib, MIT and others)\nlwIP and picolibc (BSD)\nMbed TLS (Apache-2.0)\n"
