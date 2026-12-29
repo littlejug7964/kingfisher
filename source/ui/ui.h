@@ -150,6 +150,7 @@ void preview_begin(void);               // before the top screen is drawn, whate
 
 typedef enum { PICTURE_NONE, PICTURE_LOADING, PICTURE_DECODING, PICTURE_SHOWN, PICTURE_FAILED } PictureState;
 bool picture_can(void);                 // false: this console has no memory for it, the rest does nothing
+// Or the path of a file, from "sdmc:/" on
 void picture_open(const char *url);
 void picture_close(void);
 PictureState picture_tick(char *text, size_t size, bool *redraw);   // every frame while open; text: what to say about it
@@ -157,4 +158,8 @@ bool picture_move(int dx, int dy);      // in pixels of the normal top screen. t
 bool picture_zoom(int dir);             // 1 in, -1 out, 0 the next step
 bool picture_behind(void);              // another colour behind a transparent one
 void picture_save(const char *url);     // to the SD card, once. The address only gives the name
+const u8 *picture_file(int *size);      // to share it: without the number of the console. NULL: none is shown
+int  gallery_open(void);                // looks for pictures on the SD card, returns how many
+const char *gallery_name(int i);        // with its folder, newest first
+void gallery_close(void);
 bool picture_draw(void);                // on the whole top screen; false while there is nothing to show

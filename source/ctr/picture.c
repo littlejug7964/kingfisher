@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Shows a picture from the web on the top screen. It is fetched only when asked
-// for, since whoever keeps it sees our address.
+// Shows a picture from the web or the SD card on the top screen. It is fetched
+// only when asked for, since whoever keeps it sees our address.
 #include "../ui/ui.h"
 #include "ctr.h"
 #include "decode.h"
@@ -121,6 +121,14 @@ void picture_save(const char *url)
         str_copy(saved, sizeof(saved), "It could not be saved");
 }
 
+const u8 *picture_file(int *size)
+{
+    *size = file_len;
+    if (state == PICTURE_SHOWN)
+        photo_anonymous(file, file_len);
+    return state == PICTURE_SHOWN ? file : NULL;
+}
+
 void picture_close(void)
 {
     if (load.job == &job)
@@ -160,7 +168,10 @@ void picture_open(const char *url)
 {
     picture_close();
     state = PICTURE_LOADING;
-    load_open(url, MAX_FILE, REACH_ALL, &job);
+    if (!strncmp(url, "sdmc:/", 6))
+        load_open_card(url, MAX_FILE, &job);
+    else
+        load_open(url, MAX_FILE, REACH_ALL, &job);
 }
 
 // true: there is a new frame
@@ -206,7 +217,7 @@ PictureState picture_tick(char *t, size_t size, bool *redraw)
     switch (state)
     {
         case PICTURE_LOADING:
-            if (!load.got) str_copy(t, size, "Connecting...");
+            if (!load.got && load.size < 0) str_copy(t, size, "Connecting...");
             else if (load.size > 0) snprintf(t, size, "Loading: %d%% of %d KB", (int)((int64_t)load.got * 100 / load.size), (load.size + 1023) / 1024);
             else snprintf(t, size, "Loading: %d KB", (load.got + 1023) / 1024);
             break;

@@ -17,6 +17,7 @@ extern u32 __ctru_heap_size;
 Load load;
 
 static Http *http;
+static FILE *card;                      // instead of http
 static const HttpInfo *info;            // NULL until the first look
 static u8 *file;
 static int file_len, file_room;
@@ -33,7 +34,10 @@ static uint32_t since;
 static void clear(void)
 {
     http_free(http);
+    if (card)
+        fclose(card);
     http = NULL;
+    card = NULL;
     info = NULL;
     free(file);
     file = NULL;
@@ -138,6 +142,41 @@ static void start(void)
     failed("Not enough memory");
 }
 
+void load_open_card(const char *path, int limit, const LoadJob *job)
+{
+    load_close();
+    load.job = job;
+    load.got = 0;
+    load.error[0] = 0;
+    card = fopen(path, "rb");
+    if (!card || fseek(card, 0, SEEK_END) || (load.size = ftell(card)) <= 0)
+        failed("The file cannot be read");
+    else if (load.size > limit)
+        failed("The file is too large");
+    else if (!(file = malloc(load.size)))
+        failed("Not enough memory");
+    else
+    {
+        file_room = load.size;
+        rewind(card);
+        setvbuf(card, NULL, _IONBF, 0);
+        load.state = LOAD_LOADING;
+    }
+}
+
+// A piece in each frame, so that the rest goes on
+static void read_card(void)
+{
+    static char buf[0x20000];
+    int n = fread(buf, 1, sizeof(buf), card);
+    if (n <= 0)
+        failed("The file cannot be read");
+    else if (!take(buf, n))
+        failed(load.error);
+    else if ((load.got = file_len) >= load.size)
+        start();
+}
+
 void load_open(const char *url, int limit, Reach reach, const LoadJob *job)
 {
     load_close();
@@ -194,6 +233,11 @@ void load_tick(void)
     }
     if (load.state != LOAD_LOADING)
         return;
+    if (card)
+    {
+        read_card();
+        return;
+    }
     info = http_poll(http, take);
     load.got = file_len;
     load.size = info->size;

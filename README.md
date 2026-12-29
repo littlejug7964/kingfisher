@@ -31,6 +31,7 @@ Nintendo DS:
   shows up only then.
 - Tells you when a new version is out, and installs it on the 3DS.
 - Receives files that people send you with DCC (3DS only).
+- Shows pictures, GIFs and 3D photos, and shares your own over soju (3DS only).
 - Closing the lid turns the screens off but stays connected. On the 3DS the notification light then
   shows that someone mentioned you or wrote to you.
 - On the 3DS: the 800 pixel wide mode of the top screen, with the buffer list, the conversation
@@ -120,9 +121,14 @@ ask, because whoever keeps the picture sees your IP address. X saves it as it wa
 3D photos (`.mpo`, as the camera of the 3DS takes them) show in 3D on every 3DS that can, others show them flat. Left /
 Right changes the 3D focus. The 800 pixel mode pauses meanwhile, since the screen can only do one or the other.
 
+Sharing pictures (3DS): **Menu > Share a picture** goes through the photos on the SD card, newest first. A sends one to
+your server or bouncer and puts the link into the input line. It has to take files: with soju, set `file-upload` and an
+HTTP listener. Anyone with the link can see the picture. A 3D photo is flat for people with other programs. The number
+of your console, which the camera hides in each photo, is blanked before sending; the rest, such as the date, stays.
+
 Previews (3DS): **Menu > Picture previews** shows small ones right in the conversation. It is off at first, because
 then anyone who posts a picture can find out your IP address. Only links that end in `.jpg`, `.jpeg`, `.png`, `.gif`
-or `.mpo` are tried, up to 3 MB, when they come on screen, and never anything in your home network. `config.toml` can
+or `.mpo` are tried, up to 3 MB, when they come on screen, and never anything in your home network but your own bouncer's files. `config.toml` can
 [limit them to some channels](docs/configuration.md#preview).
 
 Channel list: **Buffers > Browse**, or `/list`. The first tap on a channel shows its topic, the second one

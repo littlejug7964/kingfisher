@@ -386,7 +386,8 @@ bool preview_tick(void)
     {
         busy->state = LOADING;
         tidy();
-        load_open(busy->url, MAX_FILE, REACH_PUBLIC, &job);
+        // Our own server may well stand in the same house
+        load_open(busy->url, MAX_FILE, share_is_ours(busy->url, strlen(busy->url)) ? REACH_ALL : REACH_PUBLIC, &job);
     }
     return redraw;
 }

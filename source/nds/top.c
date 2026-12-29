@@ -49,6 +49,10 @@ void picture_close(void) {}
 PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)text; (void)size; (void)redraw; return PICTURE_NONE; }
 bool picture_behind(void) { return false; }
 void picture_save(const char *url) { (void)url; }
+const u8 *picture_file(int *size) { *size = 0; return NULL; }
+int gallery_open(void) { return 0; }
+const char *gallery_name(int i) { (void)i; return ""; }
+void gallery_close(void) {}
 bool picture_move(int dx, int dy) { (void)dx; (void)dy; return false; }
 bool picture_zoom(int dir) { (void)dir; return false; }
 

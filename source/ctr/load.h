@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Fetches one file from the web at a time and hands it to a worker thread.
+// Fetches one file from the web or the SD card at a time and hands it to a worker thread.
 // Shared by the picture viewer and the previews; a new request replaces the old one.
 #pragma once
 #include "../ui/ui.h"
@@ -23,6 +23,7 @@ typedef struct
 extern Load load;
 
 void load_open(const char *url, int limit, Reach reach, const LoadJob *job);
+void load_open_card(const char *path, int limit, const LoadJob *job);
 void load_tick(void);                   // every frame
 void load_close(void);
 u8  *load_take(int *size);              // the file itself, once done; free() it

@@ -550,7 +550,7 @@ static void server_form(const ServerConf *c)
 
 // ---------------------------------------------------------------- dialog
 
-static char dlg_title[64], dlg_text[500], dlg_ok[16];
+static char dlg_title[64], dlg_text[600], dlg_ok[16];
 static void (*dlg_yes)(void), (*dlg_no)(void);
 static const char *dlg_cancel;          // label; NULL: no way out but waiting
 static uint32_t dlg_from;               // answers count from then on
@@ -586,8 +586,24 @@ static PictureState pic_state;
 static int pic_x, pic_y;                // stylus
 static char pic_url[COMPOSE_MAX + 1];
 
+// Choosing one from the SD card to share
+static int gal_n, gal_at;               // gal_n: 0 unless choosing
+static Http *sending;
+static char send_note[140];             // why it did not work
+
 static void picture_say(const char *what)
 {
+    if (gal_n)
+    {
+        // Without "sdmc:/"
+        const char *host = share_host(app.active ? app.active->srv : NULL), *h = host ? strstr(host, "://") + 3 : "";
+        snprintf(dlg_text, sizeof(dlg_text), "%s\n%s\n\nPicture %d of %d\nLeft / Right: other pictures\nL / R: 10 further\n\n%.*s%.*s",
+                 pic_url + 6, what, gal_at + 1, gal_n, sending ? 0 : 99, send_note[0] ? send_note : "A: send to ",
+                 sending || send_note[0] ? 0 : (int)strcspn(h, "/"), h);
+        utf8_sanitize(dlg_text);
+        dirty_bot = true;
+        return;
+    }
     // A long address is cut, so that the state always fits
     snprintf(dlg_text, sizeof(dlg_text), "%s\n\n%.120s%s%s", what, pic_url, strlen(pic_url) > 120 ? "..." : "",
              pic_state != PICTURE_SHOWN ? "" : strstr(what, "in 3D") && !strstr(what, "other models")
@@ -609,8 +625,59 @@ static void picture_show(const char *url)
     mode = MODE_PICTURE;
 }
 
+static void share_show(int at)
+{
+    gal_at = at < 0 ? gal_n - 1 : at >= gal_n ? 0 : at;
+    send_note[0] = 0;
+    picture_show(gallery_name(gal_at));
+    str_copy(dlg_title, sizeof(dlg_title), "Share a picture");
+    dirty_top = true;
+}
+
+#ifdef __3DS__
+static void share_begin(void)
+{
+    gal_n = 0;
+    if (!share_host(app.active ? app.active->srv : NULL))
+        dialog("Share a picture", "This needs a server or bouncer that takes files. With soju, that is the file-upload setting. "
+               "Open one of its chats first.", "", NULL, NULL);
+    else if (!(gal_n = gallery_open()))
+        dialog("Share a picture", "There are no pictures in the DCIM folder of the SD card.\n\nThe camera can keep them in the "
+               "console's own memory. Its settings can change that, and copy those that are there.", "", NULL, NULL);
+    else
+        share_show(0);
+    if (!gal_n)
+        dlg_cancel = "Close";
+}
+#endif
+
+static void share_go(void)
+{
+    const char *name = strrchr(pic_url, '/') + 1, *dot = strrchr(name, '.');
+    int n;
+    const u8 *file = picture_file(&n);
+    if (!file || sending)
+        return;
+    // A 3D photo starts like any JPEG. Under that name everyone can see it, and we still find the second half
+    char t[100];
+    bool jpg = file[0] == 0xFF;
+    snprintf(t, sizeof(t), "%.*s%s", (int)(dot - name) < 90 ? (int)(dot - name) : 90, name, jpg ? ".jpg" : dot);
+    sending = share_send(app.active ? app.active->srv : NULL, t, jpg ? "image/jpeg" : file[0] == 'G' ? "image/gif" : "image/png", file, n);
+    str_copy(send_note, sizeof(send_note), sending ? "" : "It could not be sent");
+}
+
+static void share_stop(void)
+{
+    http_free(sending);
+    sending = NULL;
+}
+
 static void picture_leave(void)
 {
+    share_stop();
+    if (gal_n)
+        gallery_close();
+    gal_n = 0;
     picture_close();
     mode = MODE_NORMAL;
     dirty_top = dirty_bot = true;
@@ -621,20 +688,69 @@ static void picture_frame(void)
     static char said[340];
     char t[340];
     bool redraw = false;
+    if (sending)
+    {
+        const HttpInfo *i = http_poll(sending, NULL);
+        int n;
+        picture_file(&n);
+        if (i->state == HTTP_DONE)
+        {
+            char *url = http_location(sending);
+            bool ok = url && link_length(url) == (int)strlen(url) && strlen(url) < 400;
+            if (ok)
+            {
+                picture_leave();
+                go_chat();
+                if (cursor && text[cursor - 1] != ' ')
+                    insert(" ");
+                insert(url);
+            }
+            else
+                str_copy(send_note, sizeof(send_note), "The server gave no usable link");
+            free(url);
+            if (ok)
+                return;
+            share_stop();
+        }
+        else if (i->state == HTTP_FAILED)
+        {
+            snprintf(send_note, sizeof(send_note), "Not sent: %s", i->error);
+            share_stop();
+        }
+    }
     PictureState now = picture_tick(t, sizeof(t), &redraw);
     dirty_top |= redraw;
+    if (sending || send_note[0])
+    {
+        // What is said below the name changes with it
+        int n;
+        picture_file(&n);
+        if (sending)
+            snprintf(t, sizeof(t), "Sending: %d%%", n ? (int)((int64_t)http_poll(sending, NULL)->sent * 100 / n) : 0);
+        else
+            strcat(t, " ");
+    }
     if (now == pic_state && !strcmp(t, said))
         return;
     dirty_top |= now != pic_state;
     pic_state = now;
     strcpy(said, t);
-    dlg_cancel = now == PICTURE_LOADING || now == PICTURE_DECODING ? "Cancel" : "Close";
-    str_copy(dlg_ok, sizeof(dlg_ok), now == PICTURE_SHOWN ? "Zoom" : "");
+    dlg_cancel = sending || now == PICTURE_LOADING || now == PICTURE_DECODING ? "Cancel" : "Close";
+    str_copy(dlg_ok, sizeof(dlg_ok), now != PICTURE_SHOWN || sending ? "" : gal_n ? "Send" : "Zoom");
     picture_say(t);
 }
 
-static void picture_buttons(u32 down, u32 held)
+static void picture_buttons(u32 down, u32 rep, u32 held)
 {
+    if (gal_n)
+    {
+        int go = !!(rep & KEY_RIGHT) - !!(rep & KEY_LEFT) + 10 * (!!(rep & KEY_R) - !!(rep & KEY_L));
+        if ((down & KEY_B) && sending) share_stop();
+        else if (down & KEY_B) picture_leave();
+        else if (go && !sending) share_show(abs(go) > 1 && (gal_at + go < 0 || gal_at + go >= gal_n) ? (go < 0 ? 0 : gal_n - 1) : gal_at + go);
+        else if (down & KEY_A) share_go();
+        return;
+    }
     int dx = !!(held & KEY_RIGHT) - !!(held & KEY_LEFT), dy = !!(held & KEY_DOWN) - !!(held & KEY_UP);
     if (down & KEY_B)
         picture_leave();
@@ -850,7 +966,7 @@ typedef enum
     M_WIFI,
 #endif
 #ifdef __3DS__
-    M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
+    M_SHARE, M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
 #endif
     M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
     M_READALL, M_UPDATE, M_HELP, M_DIAG, M_COUNT
@@ -874,6 +990,7 @@ static void menu_label(int i, char *o, size_t n, const char **value)
         case M_WIFI: str_copy(o, n, "Wi-Fi networks..."); break;
 #endif
 #ifdef __3DS__
+        case M_SHARE: str_copy(o, n, "Share a picture..."); if (!share_host(s)) *value = "-"; break;
         case M_WIDE:
             str_copy(o, n, "800 pixel mode");
             *value = !ctr_can_wide ? "not on 2DS" : c->wide ? "on" : "off";
@@ -951,6 +1068,7 @@ static void menu_run(int i)
         case M_WIFI: wifi_pick(); wifi_list = (List){0, 0}; mode = MODE_WIFI; break;
 #endif
 #ifdef __3DS__
+        case M_SHARE: share_begin(); return;
         case M_WIDE:
             if (ctr_can_wide)
             {
@@ -1922,7 +2040,7 @@ static void touch_held(int x, int y)
     if (mode == MODE_PICTURE)
     {
         dragging |= abs(x - pic_x) + abs(y - pic_y) > 4;
-        if (dragging)
+        if (dragging && !gal_n)
         {
             dirty_top |= picture_move(pic_x - x, pic_y - y);
             pic_x = x;
@@ -1978,7 +2096,7 @@ static void touch_up(int x, int y)
     if (mode == MODE_PICTURE)
     {
         if (y >= BOT_H - 32)
-            picture_buttons(x >= BOT_W / 2 ? KEY_A : KEY_B, 0);
+            picture_buttons(x >= BOT_W / 2 ? KEY_A : KEY_B, 0, 0);
         return;
     }
     bool listing = mode == MODE_WIFI || mode == MODE_LIST;
@@ -2036,7 +2154,7 @@ static void buttons(u32 down, u32 rep, u32 held)
     }
     if (mode == MODE_PICTURE)
     {
-        picture_buttons(down, held);
+        picture_buttons(down, rep, held);
         return;
     }
     if (mode == MODE_FORM)
