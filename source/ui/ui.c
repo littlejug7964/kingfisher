@@ -112,6 +112,15 @@ static void insert(const char *t)
         app_typing(app.active, true);
 }
 
+// For Left on an empty line
+static void remember(void)
+{
+    free(sent[HISTORY - 1]);
+    memmove(sent + 1, sent, sizeof(*sent) * (HISTORY - 1));
+    sent[0] = kf_strdup(text);
+    sent_at = -1;
+}
+
 static void backspace(void)
 {
     int p = step_left(cursor);
@@ -119,6 +128,18 @@ static void backspace(void)
     cursor = p;
     winding = false;
     refresh_chips();
+    dirty_bot = true;
+    dirty_top |= mode == MODE_FORM;
+}
+
+// All of it. In the chat it can be brought back, like what was sent
+static void wipe(void)
+{
+    if (!text[0])
+        return;
+    if (mode == MODE_NORMAL)
+        remember();
+    set_text("");
     dirty_bot = true;
     dirty_top |= mode == MODE_FORM;
 }
@@ -189,10 +210,7 @@ static void send_line(void)
 {
     if (!text[0] || !app.active)
         return;
-    free(sent[HISTORY - 1]);
-    memmove(sent + 1, sent, sizeof(*sent) * (HISTORY - 1));
-    sent[0] = kf_strdup(text);
-    sent_at = -1;
+    remember();
     char line[COMPOSE_MAX + 1];
     strcpy(line, text);
     set_text("");
@@ -1081,7 +1099,8 @@ static const char help[] =
     "L/R: previous/next buffer, Select: next unread\n"
     "X: buffers, Y: complete a name, Start: menu\n"
     "X, then Browse: find channels (Y searches)\n"
-    "A: send, B: delete, Left/Right: move cursor,\n"
+    "A: send, B: delete (with L: all of it),\n"
+    "Left/Right: move the cursor,\n"
     "or on an empty line: what you sent before\n"
     "A on an empty line: pick names, text and links\n"
     "from the conversation with the D-pad\n"
@@ -1527,6 +1546,7 @@ enum { K_SHIFT = 1, K_BACK, K_PAGE, K_ENTER };
 typedef struct { s16 x, y, w; char ch; u8 special; } Key;
 static Key keys[48];
 static int nkeys, built_page = -1;
+static bool wiped;
 
 static void build_keys(void)
 {
@@ -1561,6 +1581,9 @@ static void build_keys(void)
     #undef ADD
 }
 
+// Shift turns Del into Clear. Not with caps lock, where Del is needed too often
+static bool clears(void) { return page == 1 && !caps && text[0]; }
+
 static void enter_key(void)
 {
     if (mode != MODE_FORM)
@@ -1582,7 +1605,16 @@ static void key_press(const Key *k)
             shift_at = plat_ticks_ms();
             break;
         case K_PAGE: page = page == 2 ? caps : 2; break;
-        case K_BACK: backspace(); break;
+        case K_BACK:
+            if (!clears())
+                backspace();
+            else
+            {
+                wipe();
+                page = 0;
+                wiped = true;           // this touch must not go on to delete
+            }
+            break;
         case K_ENTER: enter_key(); break;
         default:
             if (mode == MODE_FORM && fields[field].type == F_BOOL)
@@ -1632,7 +1664,7 @@ static void draw_key(int i)
     char s[2] = {k->ch, 0};
     const char *l = k->special == K_SHIFT ? (page == 2 ? "abc" : caps ? "CAPS" : "Shift")
                   : k->special == K_PAGE ? (page == 2 ? "abc" : "?123")
-                  : k->special == K_BACK ? "Del"
+                  : k->special == K_BACK ? (clears() ? "Clear" : "Del")
                   : k->special == K_ENTER ? (mode != MODE_FORM ? "Send" : field == nfields - 1 ? form_ok : "Next")
                   : s;
     gfx_center(font_ui, k->x, k->y + 1 + (KEY_H - 10 - FH + 3) / 2 + sink, k->w, l, fg, 0);
@@ -2067,6 +2099,7 @@ static void touch_down(int x, int y)
     dragging = false;
     touch_y0 = y;
     pressed = -1;
+    wiped = false;
     pic_x = x;
     pic_y = y;
     if (mode == MODE_DIALOG || mode == MODE_PICTURE)
@@ -2106,7 +2139,7 @@ static void touch_held(int x, int y)
     }
     if (pressed >= 0)
     {
-        if (keys[pressed].special == K_BACK && (input.repeat & KEY_TOUCH) && key_at(x, y) == pressed)
+        if (keys[pressed].special == K_BACK && !wiped && (input.repeat & KEY_TOUCH) && key_at(x, y) == pressed)
             backspace();
         if (keys[pressed].special == K_SHIFT && !caps && plat_ticks_ms() - shift_at >= CAPS_MS)
         {
@@ -2235,14 +2268,20 @@ static void buttons(u32 down, u32 rep, u32 held)
             l_from = app.active;
             switch_buffer(buffer_step(-1, false));
         }
-        if ((held & KEY_L) && (rep & (KEY_UP | KEY_DOWN)))
+        if ((held & KEY_L) && ((rep & (KEY_UP | KEY_DOWN)) || (down & KEY_B)))
         {
             for (Buffer *b = sidebar_next(NULL); b; b = sidebar_next(b))
                 if (b == l_from)
                     switch_buffer(b);
             l_from = NULL;
             go_chat();
-            recall(rep & KEY_UP ? 1 : -1);
+            if (down & KEY_B)
+            {
+                wipe();
+                input.repeating &= ~KEY_B;
+            }
+            else
+                recall(rep & KEY_UP ? 1 : -1);
             return;
         }
         if (down & KEY_R) switch_buffer(buffer_step(1, false));

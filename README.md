@@ -103,6 +103,7 @@ out automatically with one request to `pool.ntp.org`.
 | Start | Menu |
 | A / B | Send / delete (hold to keep deleting) |
 | A on an empty line | Pick something in the conversation, see below |
+| L + B, or Shift, then Clear (touch) | Delete the whole line. Left brings it back |
 | Shift (touch) | One capital letter; hold it for a second for caps lock |
 | Left / Right | Move the cursor. On an empty line: earlier inputs, until you change one or tap into it |
 | L + Up / Down | Earlier inputs, also when something is typed |
