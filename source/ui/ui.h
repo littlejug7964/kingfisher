@@ -156,4 +156,5 @@ PictureState picture_tick(char *text, size_t size, bool *redraw);   // every fra
 bool picture_move(int dx, int dy);      // in pixels of the normal top screen. true: draw again
 bool picture_zoom(int dir);             // 1 in, -1 out, 0 the next step
 bool picture_behind(void);              // another colour behind a transparent one
+void picture_save(const char *url);     // to the SD card, once. The address only gives the name
 bool picture_draw(void);                // on the whole top screen; false while there is nothing to show

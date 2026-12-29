@@ -2,6 +2,7 @@
 // Shows a picture from the web on the top screen. It is fetched only when asked
 // for, since whoever keeps it sees our address.
 #include "../ui/ui.h"
+#include "ctr.h"
 #include "decode.h"
 #include "gif.h"
 #include "load.h"
@@ -9,12 +10,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define MAX_FILE   (ctr_new ? 24 << 20 : 10 << 20)
 #define ONE        4096                 // fixed point
 
 static PictureState state;
 static Picture picture;                 // while loading it belongs to the worker
+static u8 *file;                        // as it was sent
+static int file_len;
 static const u8 *dots;                  // of the picture or of the current frame
 
 static const u8 *alpha;                 // the same, or NULL
@@ -22,11 +26,14 @@ static bool see_through;                // at least in one frame so far
 static int behind;                      // 0 theme, 1 white, 2 black; stays for the next picture
 
 static Gif *gif;                        // while it moves
-static u8 *gif_file;
 static uint32_t gif_next_at;
 
 static int zoom;                        // times larger than what fits
 static int at_x, at_y;                  // the middle of the screen, in the picture
+
+static FILE *out;                       // being saved
+static int out_at;
+static char out_path[200], saved[150];  // saved: what came out of it
 
 bool picture_can(void) { return true; }
 
@@ -43,19 +50,59 @@ static void drop(void)
 
 static const LoadJob job = {work, drop};
 
-static void still(void)
+// Writes some of it. false: nothing more to do
+static bool save_some(void)
 {
-    gif_close(gif);
-    free(gif_file);
-    gif = NULL;
-    gif_file = NULL;
+    if (!out)
+        return false;
+    int n = file_len - out_at < 0x20000 ? file_len - out_at : 0x20000;
+    bool ok = n <= 0 || fwrite(file + out_at, 1, n, out) == (size_t)n;
+    out_at += n;
+    if (ok && out_at < file_len)
+        return true;
+    ok &= !fclose(out);
+    out = NULL;
+    if (ok)
+        snprintf(saved, sizeof(saved), "Saved as %s", out_path + strlen("sdmc:/"));
+    else
+    {
+        remove(out_path);
+        str_copy(saved, sizeof(saved), "It could not be saved. Is the SD card full?");
+    }
+    return false;
 }
 
-void picture_open(const char *url)
+void picture_save(const char *url)
 {
-    picture_close();
-    state = PICTURE_LOADING;
-    load_open(url, MAX_FILE, REACH_ALL, &job);
+    char name[90], raw[300];
+    if (state != PICTURE_SHOWN || out || saved[0])
+        return;
+    // The last part of the address, without %20 and the like
+    int n = strcspn(url, "?#"), from = n, o = 0;
+    while (from && url[from - 1] != '/')
+        from--;
+    for (; from < n && o < (int)sizeof(raw) - 1; from++)
+    {
+        unsigned v;
+        if (url[from] == '%' && n - from > 2 && sscanf(url + from + 1, "%2x", &v) == 1)
+            from += 2;
+        else
+            v = (u8)url[from];
+        raw[o++] = v ? v : '_';
+    }
+    raw[o] = 0;
+    dcc_clean_name(name, sizeof(name) - 6, raw);
+    // The ending has to fit, whatever the address says
+    const char *dot = strrchr(name, '.'), *end = gif_is(file, file_len) ? ".gif" : file[0] == 0x89 ? ".png" : ".jpg";
+    if (!dot || (strcasecmp(dot, end) && (strcmp(end, ".jpg") || strcasecmp(dot, ".jpeg"))))
+        strcat(name, end);
+    if (ctr_free_name("sdmc:/3ds/kingfisher/pictures", name, sizeof(name), out_path, sizeof(out_path)))
+        out = fopen(out_path, "wb");
+    out_at = 0;
+    if (out)
+        str_copy(saved, sizeof(saved), "Saving...");
+    else
+        str_copy(saved, sizeof(saved), "It could not be saved");
 }
 
 void picture_close(void)
@@ -64,7 +111,12 @@ void picture_close(void)
         load_close();
     if (state == PICTURE_SHOWN)
     {
-        still();
+        while (save_some())
+            ;
+        gif_close(gif);
+        gif = NULL;
+        free(file);
+        file = NULL;
         drop();
     }
     state = PICTURE_NONE;
@@ -72,21 +124,26 @@ void picture_close(void)
 
 static void show(void)
 {
-    int size;
+    int ms;
     state = PICTURE_SHOWN;
+    saved[0] = 0;
     zoom = 1;
     at_x = picture.w * ONE / 2;
     at_y = picture.h * ONE / 2;
     dots = picture.rgb;
     alpha = picture.alpha;
     see_through = alpha;
-    gif_file = load_take(&size);
-    if (gif_is(gif_file, size) && picture.full_w * picture.full_h <= GIF_MOVES)
-        gif = gif_open(gif_file, size);
-    if (!gif)
-        still();
-    else if ((size = gif_next(gif)))
-        gif_next_at = plat_ticks_ms() + size;
+    if (gif_is(file, file_len) && picture.full_w * picture.full_h <= GIF_MOVES)
+        gif = gif_open(file, file_len);
+    if (gif && (ms = gif_next(gif)))
+        gif_next_at = plat_ticks_ms() + ms;
+}
+
+void picture_open(const char *url)
+{
+    picture_close();
+    state = PICTURE_LOADING;
+    load_open(url, MAX_FILE, REACH_ALL, &job);
 }
 
 // true: there is a new frame
@@ -115,13 +172,17 @@ static bool move_on(void)
 PictureState picture_tick(char *t, size_t size, bool *redraw)
 {
     *redraw = state == PICTURE_SHOWN && move_on();
+    save_some();
     if (state == PICTURE_LOADING || state == PICTURE_DECODING)
     {
         load_tick();
         if (load.state == LOAD_WORKING)
             state = PICTURE_DECODING;
         else if (load.state == LOAD_DONE)
+        {
+            file = load_take(&file_len);
             show();
+        }
         else if (load.state == LOAD_FAILED)
             state = PICTURE_FAILED;
     }
@@ -134,7 +195,8 @@ PictureState picture_tick(char *t, size_t size, bool *redraw)
             break;
         case PICTURE_DECODING: str_copy(t, size, "Decoding..."); break;
         case PICTURE_SHOWN:
-            snprintf(t, size, "%d x %d pixels%s%s", picture.full_w, picture.full_h,
+            snprintf(t, size, "%d x %d pixels%s%s%s%s", picture.full_w, picture.full_h,
+                     saved[0] ? "\n" : "", saved,
                      see_through ? ", transparent\nY: change what is behind it" : "", picture.moves && !gif ? ".\nToo large to play, so this is the first frame" : "");
             break;
         default: str_copy(t, size, load.error); break;

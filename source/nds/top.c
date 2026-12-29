@@ -48,6 +48,7 @@ void picture_open(const char *url) { (void)url; }
 void picture_close(void) {}
 PictureState picture_tick(char *text, size_t size, bool *redraw) { (void)text; (void)size; (void)redraw; return PICTURE_NONE; }
 bool picture_behind(void) { return false; }
+void picture_save(const char *url) { (void)url; }
 bool picture_move(int dx, int dy) { (void)dx; (void)dy; return false; }
 bool picture_zoom(int dir) { (void)dir; return false; }
 

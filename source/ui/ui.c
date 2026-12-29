@@ -550,7 +550,7 @@ static void server_form(const ServerConf *c)
 
 // ---------------------------------------------------------------- dialog
 
-static char dlg_title[64], dlg_text[300], dlg_ok[16];
+static char dlg_title[64], dlg_text[500], dlg_ok[16];
 static void (*dlg_yes)(void), (*dlg_no)(void);
 static const char *dlg_cancel;          // label; NULL: no way out but waiting
 static uint32_t dlg_from;               // answers count from then on
@@ -590,7 +590,7 @@ static void picture_say(const char *what)
 {
     // A long address is cut, so that the state always fits
     snprintf(dlg_text, sizeof(dlg_text), "%s\n\n%.120s%s%s", what, pic_url, strlen(pic_url) > 120 ? "..." : "",
-             pic_state == PICTURE_SHOWN ? "\n\nD-pad or stylus: move\nL / R: zoom out / in" : "");
+             pic_state == PICTURE_SHOWN ? "\n\nD-pad or stylus: move\nL / R: zoom out / in\nX: save to the SD card" : "");
     utf8_sanitize(dlg_text);
     dirty_bot = true;
 }
@@ -616,8 +616,8 @@ static void picture_leave(void)
 
 static void picture_frame(void)
 {
-    static char said[140];
-    char t[140];
+    static char said[340];
+    char t[340];
     bool redraw = false;
     PictureState now = picture_tick(t, sizeof(t), &redraw);
     dirty_top |= redraw;
@@ -640,6 +640,7 @@ static void picture_buttons(u32 down, u32 held)
         dirty_top |= picture_move(dx * 6, dy * 6);
     if (down & KEY_A) dirty_top |= picture_zoom(0);
     if (down & KEY_Y) dirty_top |= picture_behind();
+    if (down & KEY_X) picture_save(pic_url);
     if (down & KEY_L) dirty_top |= picture_zoom(-1);
     if (down & KEY_R) dirty_top |= picture_zoom(1);
 }
@@ -1974,10 +1975,8 @@ static void touch_up(int x, int y)
     }
     if (mode == MODE_PICTURE)
     {
-        if (y >= BOT_H - 32 && x >= BOT_W / 2)
-            dirty_top |= picture_zoom(0);
-        else if (y >= BOT_H - 32)
-            picture_leave();
+        if (y >= BOT_H - 32)
+            picture_buttons(x >= BOT_W / 2 ? KEY_A : KEY_B, 0);
         return;
     }
     bool listing = mode == MODE_WIFI || mode == MODE_LIST;

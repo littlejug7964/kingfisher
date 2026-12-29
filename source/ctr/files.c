@@ -23,7 +23,7 @@ int64_t plat_files_room(void)
     return (int64_t)r.clusterSize * r.freeClusters;
 }
 
-bool plat_file_open(char *name, size_t size)
+bool ctr_free_name(const char *dir, char *name, size_t size, char *path, size_t path_size)
 {
     char first[120], end[16] = "";
     mkdir(dir, 0777);
@@ -34,7 +34,7 @@ bool plat_file_open(char *name, size_t size)
         strcpy(end, dot);
         *dot = 0;
     }
-    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    snprintf(path, path_size, "%s/%s", dir, name);
     for (int i = 2; access(path, F_OK) == 0; i++)
     {
         char tail[24];
@@ -43,8 +43,15 @@ bool plat_file_open(char *name, size_t size)
         snprintf(tail, sizeof(tail), " (%d)%s", i, end);
         str_copy(name, size - strlen(tail), first);
         strcat(name, tail);
-        snprintf(path, sizeof(path), "%s/%s", dir, name);
+        snprintf(path, path_size, "%s/%s", dir, name);
     }
+    return true;
+}
+
+bool plat_file_open(char *name, size_t size)
+{
+    if (!ctr_free_name(dir, name, size, path, sizeof(path)))
+        return false;
     // Under its own name only once it is complete
     snprintf(part, sizeof(part), "%s.part", path);
     out = fopen(part, "wb");
