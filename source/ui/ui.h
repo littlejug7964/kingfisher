@@ -41,6 +41,11 @@ void  gfx_present_rows(int screen, int rows);   // only the first rows, right af
 Color gfx_rgb(uint32_t rgb24);
 Color gfx_mix(Color a, Color b, int eighths);   // a, moved towards b
 void  gfx_fill(int x, int y, int w, int h, Color c);
+
+// The 3D interface of the 3DS: what is drawn next stands this far in front of the screen, or behind it if negative.
+// In pixels between the eyes with the slider all the way up. Ignored elsewhere; gfx_target() resets it
+enum { DEPTH_PANEL = -6, DEPTH_TEXT = 0, DEPTH_PREVIEW = 3, DEPTH_HEADER = 4, DEPTH_MENTION = 6, DEPTH_PICKED = 8 };
+void  gfx_depth(int depth);
 void  gfx_glyph(const Font *f, int x, int y, uint32_t cp, Color c, int attr);
 
 // ---------------------------------------------------------------- theme.c

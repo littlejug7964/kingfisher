@@ -12,6 +12,7 @@ static void draw_form(const UiView *v)
     int s = top_w / 400, fw = FONT_W(font_panel), lab = 4 * s + fw * 12;
     gfx_fill(0, 0, top_w, 240, theme.background);
     gfx_fill(0, 0, top_w, TOP_H, theme.surface);
+    gfx_depth(DEPTH_HEADER);
     gfx_center(font_panel, 0, 2, top_w, v->form_title, theme.accent, AT_BOLD);
     for (int i = 0; i < v->nfields; i++)
     {
@@ -21,6 +22,7 @@ static void draw_form(const UiView *v)
         str_copy(t, sizeof(t), i == v->field && f->type != F_BOOL ? v->text : f->value);
         if (f->type == F_SECRET)
             memset(t, '*', strlen(t));
+        gfx_depth(i == v->field ? DEPTH_MENTION : DEPTH_TEXT);
         if (i == v->field)
         {
             gfx_fill(0, y - 2, top_w, 17, theme.surface);
@@ -29,6 +31,7 @@ static void draw_form(const UiView *v)
         gfx_text(font_panel, 8 * s, y, lab, f->label, i == v->field ? theme.accent : theme.dim, 0);
         gfx_text(font_panel, 8 * s + lab, y, top_w - lab - 12 * s, t, theme.text, 0);
     }
+    gfx_depth(DEPTH_TEXT);
     if (v->form_error[0])
         gfx_center(font_panel, 0, 190, top_w, v->form_error, theme.error, 0);
     ui_wrapped(font_panel, 8 * s, 208, (top_w - 16 * s) / fw, v->form_hint, theme.dim);
@@ -52,7 +55,9 @@ static void draw_sidebar(int x0, int w, int y0, int y1)
             int y = y0 + (i - first) * rh;
             if (b == app.active)
                 gfx_fill(x0, y, w, rh, theme.surface);
+            gfx_depth(b == app.active ? DEPTH_TEXT : DEPTH_PANEL);
             ui_buffer_row(font_panel, x0, y, w, rh, b);
+            gfx_depth(DEPTH_TEXT);
         }
 }
 
@@ -60,6 +65,7 @@ static void draw_users(int x0, int w, int y0, int y1, const Buffer *b)
 {
     int rh = FONT_H(font_panel) + 1, rows = (y1 - y0) / rh, fw = FONT_W(font_panel);
     gfx_fill(x0, y0, w, y1 - y0, theme.background);
+    gfx_depth(DEPTH_PANEL);
     for (int i = 0; i < b->nmembers && i < rows; i++)
     {
         const Member *m = b->members[i];
@@ -76,6 +82,7 @@ static void draw_users(int x0, int w, int y0, int y1, const Buffer *b)
         gfx_text(font_panel, x0 + fw / 2, y, fw, t, theme.accent, 0);
         gfx_text(font_panel, x0 + fw * 3 / 2, y, w - fw * 3 / 2, m->nick, m->away ? theme.dim : nick_color(m->nick), 0);
     }
+    gfx_depth(DEPTH_TEXT);
 }
 
 void ui_draw_top(void)
@@ -83,12 +90,16 @@ void ui_draw_top(void)
     UiView v;
     ui_view(&v);
     preview_begin();
-    if (v.mode == MODE_PICTURE && (camera_draw() || picture_draw()))
+    if (v.mode == MODE_PICTURE)
     {
-        gfx_present(0);
-        return;
+        gfx_interface(true);            // all 800 pixels for them
+        if (camera_draw() || picture_draw())
+        {
+            gfx_present(0);
+            return;
+        }
     }
-    gfx_stereo(false);
+    gfx_interface(false);
     gfx_target(0);
     if (v.mode == MODE_FORM)
     {
@@ -125,6 +136,7 @@ void ui_draw_top(void)
 
     // Status line
     gfx_fill(0, y1, top_w, STAT_H, theme.surface);
+    gfx_depth(DEPTH_HEADER);
     int ty = y1 + (STAT_H - FONT_H(font_tiny)) / 2, rw = 0;
     if (b && b->scroll)
     {

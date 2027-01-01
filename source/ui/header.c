@@ -58,6 +58,7 @@ void header_draw(const Font *f, int w, int h, int s)
     }
 
     gfx_fill(0, 0, w, h, theme.surface);
+    gfx_depth(DEPTH_HEADER);
     char clock[8];
     str_copy(clock, sizeof(clock), t);
     t[0] = 0;
@@ -91,6 +92,7 @@ void header_draw(const Font *f, int w, int h, int s)
     if (battery >= 0)
         draw_battery(battery_x, (h - 8) / 2);
     gfx_text(f, clock_x, ty, fw * 5, clock, theme.dim, 0);
+    gfx_depth(DEPTH_TEXT);
 }
 
 void header_tick(void)

@@ -126,6 +126,8 @@ void beep_tick(void)
 
 // The system uses blue for SpotPass, green for StreetPass, orange for friends
 // and red for an empty battery.
+float ctr_slider(void) { return ctr_can_3d ? osGet3DSliderState() : 0; }
+
 void led_show(int color)
 {
     static const u8 rgb[][3] = {{0, 0, 0}, {0xFF, 0x90, 0}, {0, 0xFF, 0}, {0, 0, 0xFF}};

@@ -39,6 +39,7 @@ typedef struct Preview
     uint32_t seen, since;               // the last drawing it was part of; on screen without a break since
     int  x, y, y0, y1;                  // where that was, and what may be drawn on
     Color back;                         // what is behind it there
+    int  depth;
 } Preview;
 
 static Preview *all;
@@ -230,6 +231,11 @@ static void tidy(void)
 void preview_begin(void)
 {
     drawing++;
+}
+
+// Only once one is drawn: the viewer may use another mode for a while
+static void fit(void)
+{
     wide = top_w / 400;
     if (wide != made_for)
         while (all)
@@ -293,6 +299,7 @@ static void paint(const Preview *p)
 
 bool preview_draw(const char *url, int len, int x, int y, int y0, int y1, Color back)
 {
+    fit();
     Preview *p = find(url, len);
     if (!p || p->state == BAD)
         return false;
@@ -304,6 +311,7 @@ bool preview_draw(const char *url, int len, int x, int y, int y0, int y1, Color 
     p->y0 = y0;
     p->y1 = y1;
     p->back = back;
+    p->depth = gfx_depth_now();
     if (p->state == READY)
     {
         paint(p);
@@ -333,6 +341,7 @@ void preview_animate(void)
         if ((int32_t)(now - p->next_at) > 0)
             p->next_at = now + p->t.ms[p->frame];       // it was off screen
         gfx_target(0);
+        gfx_depth(p->depth);
         paint(p);
         int y0 = p->y > p->y0 ? p->y : p->y0, y1 = p->y + p->t.h < p->y1 ? p->y + p->t.h : p->y1;
         if (y1 > y0)

@@ -253,7 +253,7 @@ static void left_right(int dir)
 // Only what was toggled here goes into state.toml, so that edits to
 // config.toml keep working for everything else.
 enum { ST_THEME = 1, ST_FONT = 2, ST_SOUND = 4, ST_TIMES = 8, ST_JOINS = 16, ST_WIFI = 32, ST_WIDE = 64, ST_SIDE = 128, ST_NICKS = 256, ST_SCROLL = 512,
-       ST_OPEN = 1024, ST_LED = 2048, ST_PREVIEW = 4096 };
+       ST_OPEN = 1024, ST_LED = 2048, ST_PREVIEW = 4096, ST_3D = 8192 };
 static int changed;
 
 static size_t quote(char *o, const char *s)
@@ -289,6 +289,7 @@ static void save_state(int what)
     if (changed & ST_JOINS) n += sprintf(b + n, "show_joins = %s\n", c->show_joins ? "true" : "false");
     if (changed & ST_SCROLL) n += sprintf(b + n, "scroll_topic = %s\n", c->scroll_topic ? "true" : "false");
     if (changed & ST_WIDE) n += sprintf(b + n, "wide = %s\n", c->wide ? "true" : "false");
+    if (changed & ST_3D) n += sprintf(b + n, "interface_3d = %s\n", c->interface_3d ? "true" : "false");
     if (changed & ST_SIDE) n += sprintf(b + n, "sidebar = %s\n", c->sidebar ? "true" : "false");
     if (changed & ST_NICKS) n += sprintf(b + n, "nicklist = %s\n", c->nicklist ? "true" : "false");
     if (changed & ST_PREVIEW) n += sprintf(b + n, "[preview]\nimages = %s\n", c->previews ? "true" : "false");
@@ -317,6 +318,7 @@ void ui_init(void)
         if (strstr(t, "\nshow_joins =")) changed |= ST_JOINS;
         if (strstr(t, "\nscroll_topic =")) changed |= ST_SCROLL;
         if (strstr(t, "\nwide =")) changed |= ST_WIDE;
+        if (strstr(t, "\ninterface_3d =")) changed |= ST_3D;
         if (strstr(t, "\nsidebar =")) changed |= ST_SIDE;
         if (strstr(t, "\nnicklist =")) changed |= ST_NICKS;
         if (strstr(t, "\nsound =")) changed |= ST_SOUND;
@@ -1139,7 +1141,7 @@ typedef enum
     M_WIFI,
 #endif
 #ifdef __3DS__
-    M_CAMERA, M_SHARE, M_WIDE, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
+    M_CAMERA, M_SHARE, M_WIDE, M_3D, M_SIDE, M_NICKS, M_PREVIEW, M_LED,
 #endif
     M_FONT, M_THEME, M_SOUND, M_OPEN, M_TIMES, M_JOINS, M_SCROLL,
     M_READALL, M_UPDATE, M_HELP, M_CREDITS, M_DIAG, M_COUNT
@@ -1168,6 +1170,10 @@ static void menu_label(int i, char *o, size_t n, const char **value)
         case M_WIDE:
             str_copy(o, n, "800 pixel mode");
             *value = !ctr_can_wide ? "not on 2DS" : c->wide ? "on" : "off";
+            break;
+        case M_3D:
+            str_copy(o, n, "3D interface");
+            *value = !ctr_can_3d ? "not on 2DS" : c->interface_3d ? "on" : "off";
             break;
         case M_SIDE: str_copy(o, n, "Buffers on top screen"); *value = c->sidebar ? "on" : "off"; break;
         case M_NICKS: str_copy(o, n, "Users on top screen"); *value = c->nicklist ? "on" : "off"; break;
@@ -1252,6 +1258,18 @@ static void menu_run(int i)
                 c->wide = !c->wide;
                 gfx_mode(c->wide);
                 save_state(ST_WIDE);
+            }
+            break;
+        case M_3D:
+            if (!ctr_can_3d)
+                break;
+            c->interface_3d = !c->interface_3d;
+            save_state(ST_3D);
+            if (c->interface_3d && ctr_slider() <= 0)
+            {
+                dialog("3D interface", "It is on. Move the 3D slider up to see it.\n\nWith the slider down, the top screen "
+                       "is as usual.", "", NULL, NULL);
+                dlg_cancel = "Close";
             }
             break;
         case M_SIDE: c->sidebar = !c->sidebar; save_state(ST_SIDE); break;

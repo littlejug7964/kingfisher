@@ -30,6 +30,7 @@ These go before the first `[section]`.
 | `send_typing` | `false` | Tell others while you are typing |
 | `utc_offset` | `"auto"` | Or a fixed one, such as `"+13:00"` |
 | `wide` | `true` | 3DS: 800 pixel mode of the top screen. No effect on the original 2DS. |
+| `interface_3d` | `false` | 3DS: show the top screen in 3D while the 3D slider is up, in 400 pixel mode. No effect on either 2DS. |
 | `sidebar` | `true` | 3DS: buffer list on the top screen |
 | `nicklist` | `true` | 3DS: user list on the top screen, where there is room |
 

@@ -58,6 +58,10 @@ Wi-Fi comes from the console's own Internet Settings, hidden and WPA2 networks i
 The menu switches the 800 pixel mode, the two side panels and the text size. In 400 pixel mode
 the user list only appears with small text, where there is room for it.
 
+**Menu > 3D interface** puts the parts of the top screen at different depths: the lists lie behind the conversation,
+while mentions, pictures and what you pick stand out. The 3D slider sets how much. With it all the way down everything
+is flat again, and 800 pixels wide if that is on. Off at first, and not possible on either 2DS.
+
 The controls are those below, plus on New consoles ZR (next unread), ZL (users) and the C-stick
 (scroll faster). The HOME button leaves. While the lid is closed the console stays awake for the
 connection, so it uses more battery than in sleep mode. StreetPass and SpotPass pause while

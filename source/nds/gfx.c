@@ -28,6 +28,7 @@ void gfx_init(void)
 }
 
 void gfx_target(int s) { cur = fb[s]; }
+void gfx_depth(int depth) { (void)depth; }
 
 void gfx_present(int s)
 {

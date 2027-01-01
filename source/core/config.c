@@ -205,6 +205,7 @@ static bool set_value(Config *c, char **k, int n, const Val *v)
         if (is(k[1], "show_joins")) { c->show_joins = v->num; return v->is_bool; }
         if (is(k[1], "scroll_topic")) { c->scroll_topic = v->num; return v->is_bool; }
         if (is(k[1], "wide")) { c->wide = v->num; return v->is_bool; }
+        if (is(k[1], "interface_3d")) { c->interface_3d = v->num; return v->is_bool; }
         if (is(k[1], "sidebar")) { c->sidebar = v->num; return v->is_bool; }
         if (is(k[1], "nicklist")) { c->nicklist = v->num; return v->is_bool; }
         if (is(k[1], "send_typing")) { c->send_typing = v->num; return v->is_bool; }

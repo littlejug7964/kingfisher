@@ -62,6 +62,7 @@ int main(int argc, char **argv)
         ctr_link_tick();
         app_clock_tick();
         app_tick();
+        gfx_slider_tick();
         ui_frame();
     }
     // Say goodbye properly before the sockets go away

@@ -10,6 +10,7 @@ theme = "ferra"                 # ferra, midnight, paper
 font = "normal"                 # normal: 42 columns, small: 50 columns
 timestamps = true
 wide = true                     # 3DS: 800 pixel mode of the top screen
+interface_3d = false            # 3DS: layers at different depths, while the 3D slider is up
 sidebar = true                  # 3DS: buffer list on the top screen
 nicklist = true                 # 3DS: user list on the top screen
 show_joins = true

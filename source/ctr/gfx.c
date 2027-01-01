@@ -18,6 +18,9 @@ const Font *font_ui, *font_tiny, *font_panel;
 int  top_w = 400;
 
 static bool stereo;             // left eye in columns 0 to 399, right eye in 400 to 799
+static bool layers;             // and everything is drawn into both, moved by its depth
+static int eyes = 1, asked, depth;      // of the current target. depth: asked for, with the slider, in pixels between the eyes
+static int slider;              // 0 to 8
 
 static Color fb_top[240][800], fb_bot[240][320];
 static Color *cur;
@@ -30,7 +33,7 @@ const Font *gfx_chat_font(bool small)
 
 void gfx_mode(bool wide)
 {
-    stereo = false;
+    stereo = layers = false;
     gfxSetWide(wide);
     top_w = wide ? 800 : 400;
     font_panel = wide ? FONT(wide9x12) : FONT(font6x12);
@@ -39,6 +42,7 @@ void gfx_mode(bool wide)
 
 void gfx_stereo(bool on)
 {
+    layers = false;
     if (on == stereo)
         return;
     stereo = on;
@@ -48,6 +52,38 @@ void gfx_stereo(bool on)
     else
         gfxSetWide(top_w == 800);
 }
+
+void gfx_interface(bool flat)
+{
+    bool deep = !flat && slider && ctr_can_3d && app.conf.interface_3d, wide = !deep && ctr_can_wide && app.conf.wide;
+    if (wide != (top_w == 800))
+        gfx_mode(wide);
+    gfx_stereo(deep);
+    layers = deep;
+}
+
+void gfx_slider_tick(void)
+{
+    // It trembles a little, so a step takes more than half of one
+    float now = ctr_slider() * 8, off = now - slider;
+    if ((off > -0.7f && off < 0.7f) && !(slider && now < 0.3f))
+        return;
+    slider = now < 0.3f ? 0 : now < 1 ? 1 : now > 8 ? 8 : (int)(now + 0.5f);
+    if (app.conf.interface_3d)
+        ui_dirty();
+}
+
+void gfx_depth(int d)
+{
+    asked = d;
+    depth = eyes < 2 ? 0 : (d * slider + (d < 0 ? -4 : 4)) / 8;
+}
+
+int gfx_depth_now(void) { return asked; }
+
+// Where to draw for the left (0) and the right eye. In front of the screen the left one sees it further right
+static inline Color *eye(int e) { return cur + e * 400; }
+static inline int moved(int e) { return e ? depth / 2 - depth : depth / 2; }
 
 void gfx_init(void)
 {
@@ -61,7 +97,9 @@ void gfx_target(int s)
 {
     cur = s ? fb_bot[0] : fb_top[0];
     stride = s ? 320 : 800;
-    cur_w = s ? 320 : stereo ? 800 : top_w;
+    cur_w = s ? 320 : stereo && !layers ? 800 : top_w;
+    eyes = !s && layers ? 2 : 1;
+    gfx_depth(0);
 }
 
 static void turn(u16 *out, const Color *in, int w, int st)
@@ -89,24 +127,37 @@ void gfx_present(int s)
     gfxScreenSwapBuffers(s ? GFX_BOTTOM : GFX_TOP, both);
 }
 
-static void present_part(int s, int x0, int y0, int w, int h)
+static void put_part(gfxScreen_t screen, gfx3dSide_t side, const Color *in, int st, int x0, int y0, int w, int h)
 {
     // Straight into the picture on display. The hidden one is older, and the
     // next gfx_present() replaces it completely.
-    gfxScreen_t screen = s ? GFX_BOTTOM : GFX_TOP;
     gfxSetDoubleBuffering(screen, false);
-    u16 *out = (u16 *)gfxGetFramebuffer(screen, GFX_LEFT, NULL, NULL);
+    u16 *out = (u16 *)gfxGetFramebuffer(screen, side, NULL, NULL);
     gfxSetDoubleBuffering(screen, true);
-    const Color *in = s ? fb_bot[0] : fb_top[0];
-    int st = s ? 320 : 800;
     for (int x = x0; x < x0 + w; x++)
         for (int y = y0; y < y0 + h; y++)
             out[x * 240 + 239 - y] = in[y * st + x];
     GSPGPU_FlushDataCache(out + x0 * 240, w * 240 * 2);
 }
 
+static void present_part(int s, int x, int y, int w, int h)
+{
+    if (s)
+        put_part(GFX_BOTTOM, GFX_LEFT, fb_bot[0], 320, x, y, w, h);
+    else
+        put_part(GFX_TOP, GFX_LEFT, fb_top[0], 800, x, y, w, h);
+    if (!s && layers)
+        put_part(GFX_TOP, GFX_RIGHT, fb_top[0] + 400, 800, x, y, w, h);
+}
+
 void gfx_present_rows(int s, int rows) { present_part(s, 0, 0, s ? 320 : top_w, rows); }
-void gfx_present_part(int x, int y, int w, int h) { present_part(0, x, y, x + w > top_w ? top_w - x : w, h); }
+void gfx_present_part(int x, int y, int w, int h)
+{
+    // It may be further left or right for each eye
+    int more = depth < 0 ? -depth : depth, x1 = x + w + more;
+    x = x > more ? x - more : 0;
+    present_part(0, x, y, (x1 > top_w ? top_w : x1) - x, h);
+}
 
 Color gfx_rgb(uint32_t c) { return RGB8_to_565((c >> 16 & 255), (c >> 8 & 255), (c & 255)); }
 
@@ -120,15 +171,21 @@ static inline Color blend(Color a, Color b, u32 n)      // n: 0-32
 
 Color gfx_mix(Color a, Color b, int n) { return blend(a, b, n * 4); }
 
-void gfx_fill(int x, int y, int w, int h, Color c)
+static void fill(Color *to, int x, int y, int w, int h, Color c)
 {
     if (x < 0) w += x, x = 0;
     if (y < 0) h += y, y = 0;
     if (x + w > cur_w) w = cur_w - x;
     if (y + h > 240) h = 240 - y;
     for (; w > 0 && h > 0; h--, y++)
-        for (Color *p = cur + y * stride + x, *e = p + w; p < e;)
+        for (Color *p = to + y * stride + x, *e = p + w; p < e;)
             *p++ = c;
+}
+
+void gfx_fill(int x, int y, int w, int h, Color c)
+{
+    for (int e = 0; e < eyes; e++)
+        fill(eye(e), x + moved(e), y, w, h, c);
 }
 
 Color gfx_dither(int x, int y, int r, int g, int b)
@@ -149,10 +206,12 @@ void gfx_photo_row(int x, int y, int w, const u8 *rgb)
 
 void gfx_dots(int x, int y, int w, const Color *dots)
 {
-    if (x + w > cur_w)
-        w = cur_w - x;
-    if (w > 0)
-        memcpy(cur + y * stride + x, dots, w * sizeof(Color));
+    for (int e = 0; e < eyes; e++)
+    {
+        int at = x + moved(e), skip = at < 0 ? -at : 0, n = at + w > cur_w ? cur_w - at : w;
+        if (n > skip)
+            memcpy(eye(e) + y * stride + at + skip, dots + skip, (n - skip) * sizeof(Color));
+    }
 }
 
 static const u8 *glyph(const Font *f, uint32_t cp)
@@ -173,30 +232,28 @@ static const u8 *glyph(const Font *f, uint32_t cp)
     return NULL;
 }
 
-void gfx_glyph(const Font *f, int x, int y, uint32_t cp, Color c, int attr)
+static void draw_glyph(Color *to, const Font *f, const u8 *g, int x, int y, uint32_t cp, Color c, int attr)
 {
     static const u8 level[16] = {0, 2, 4, 6, 9, 11, 13, 15, 17, 19, 21, 23, 26, 28, 30, 32};
     int w = f->w, h = f->h, pitch = (w + 1) / 2;
-    if (x < 0 || x + w > cur_w || y < 0 || y + h > 240)
-        return;
+    int x0 = x < 0 ? -x : 0, x1 = x + w > cur_w ? cur_w - x : w;        // its depth may move it over the edge
     if (attr & AT_REVERSE)
     {
-        gfx_fill(x, y, w, h, c);
+        fill(to, x, y, w, h, c);
         c = theme.background;
     }
-    const u8 *g = glyph(f, cp);
     if (!g)
     {
         if (cp != ' ')
         {
-            gfx_fill(x + 1, y + 2, w - 2, 1, c);
-            gfx_fill(x + 1, y + h - 3, w - 2, 1, c);
-            gfx_fill(x + 1, y + 2, 1, h - 4, c);
-            gfx_fill(x + w - 2, y + 2, 1, h - 4, c);
+            fill(to, x + 1, y + 2, w - 2, 1, c);
+            fill(to, x + 1, y + h - 3, w - 2, 1, c);
+            fill(to, x + 1, y + 2, 1, h - 4, c);
+            fill(to, x + w - 2, y + 2, 1, h - 4, c);
         }
         return;
     }
-    Color *row = cur + y * stride + x;
+    Color *row = to + y * stride + x;
     for (int r = 0; r < h; r++, row += stride, g += pitch)
     {
         int before = 0;
@@ -208,6 +265,8 @@ void gfx_glyph(const Font *f, int x, int y, uint32_t cp, Color c, int attr)
             if ((attr & AT_BOLD) && before > v)
                 v = before;
             before = own;
+            if (i < x0 || i >= x1)
+                continue;
             if (v == 15)
                 row[i] = c;
             else if (v)
@@ -215,5 +274,14 @@ void gfx_glyph(const Font *f, int x, int y, uint32_t cp, Color c, int attr)
         }
     }
     if (attr & AT_UNDERLINE)
-        gfx_fill(x, y + h - 1, w, 1, c);
+        fill(to, x, y + h - 1, w, 1, c);
+}
+
+void gfx_glyph(const Font *f, int x, int y, uint32_t cp, Color c, int attr)
+{
+    if (x < 0 || x + f->w > cur_w || y < 0 || y + f->h > 240)
+        return;
+    const u8 *g = glyph(f, cp);
+    for (int e = 0; e < eyes; e++)
+        draw_glyph(eye(e), f, g, x + moved(e), y, cp, c, attr);
 }

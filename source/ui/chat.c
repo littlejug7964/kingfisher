@@ -450,7 +450,7 @@ static void hold_position(Buffer *b)
 
 static int max_scroll;                  // from the last draw
 
-void chat_draw(int x0, int y0, int x1, int y1)
+static void draw(int x0, int y0, int x1, int y1)
 {
     left = x0;
     width = x1 - x0;
@@ -487,6 +487,8 @@ void chat_draw(int x0, int y0, int x1, int y1)
         if (i == chosen && sel_part < nparts && parts[sel_part].kind != PART_TEXT)
             for (int k = parts[sel_part].from; k < parts[sel_part].to; k++)
                 cells[k].attr |= AT_REVERSE;
+        int depth = i == chosen ? DEPTH_PICKED : hl ? DEPTH_MENTION : DEPTH_TEXT;
+        gfx_depth(depth);
         int under = preview_lines(b, m), hidden = skip < under ? skip : under;
         skip -= hidden;
         if (under > hidden)
@@ -501,7 +503,10 @@ void chat_draw(int x0, int y0, int x1, int y1)
                 gfx_fill(left, top, width, low - top, back);
                 gfx_fill(left, top, 2, low - top, i == chosen ? theme.accent : theme.highlight);
             }
-            if (!p || !preview_draw(p->s, p->len, left + 3 + INDENT * FONT_W(f), y, top, low, back))
+            gfx_depth(depth + DEPTH_PREVIEW);
+            bool drawn = p && preview_draw(p->s, p->len, left + 3 + INDENT * FONT_W(f), y, top, low, back);
+            gfx_depth(depth);
+            if (!drawn)
             {
                 m->flags &= ~MF_PICTURE;        // the link has to do
                 ui_dirty();
@@ -534,6 +539,7 @@ void chat_draw(int x0, int y0, int x1, int y1)
                 else if ((cells[k].attr & (AT_REVERSE | AT_UNDERLINE)) && cells[k].cp == ' ')
                     gfx_glyph(f, x, y, ' ', cells[k].color, cells[k].attr);
         }
+        gfx_depth(DEPTH_TEXT);
         if (has_date(b, i))
         {
             if (skip > 0)
@@ -561,6 +567,12 @@ void chat_draw(int x0, int y0, int x1, int y1)
             }
         }
     }
+}
+
+void chat_draw(int x0, int y0, int x1, int y1)
+{
+    draw(x0, y0, x1, y1);
+    gfx_depth(DEPTH_TEXT);
 }
 
 bool chat_scroll(int lines)

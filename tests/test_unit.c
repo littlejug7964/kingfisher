@@ -225,10 +225,10 @@ static void test_config_options(void)
 {
     Config c;
     config_init(&c);
-    CHECK(c.scroll_topic && !c.notify_open); EQ(led_names[c.led], "yellow");
-    char t[] = "[buffer]\nscroll_topic = false\n[notifications]\nopen_chat = true\nled = \"blue\"\n[servers.a]\nserver = \"x\"\nautoconnect = false\n";
+    CHECK(c.scroll_topic && !c.notify_open && !c.interface_3d); EQ(led_names[c.led], "yellow");
+    char t[] = "[buffer]\nscroll_topic = false\ninterface_3d = true\n[notifications]\nopen_chat = true\nled = \"blue\"\n[servers.a]\nserver = \"x\"\nautoconnect = false\n";
     config_parse(&c, t);
-    CHECK(!c.error[0] && !c.scroll_topic && c.notify_open && !c.servers->autoconnect);
+    CHECK(!c.error[0] && !c.scroll_topic && c.interface_3d && c.notify_open && !c.servers->autoconnect);
     EQ(led_names[c.led], "blue");
     char bad[] = "[notifications]\nled = \"pink\"\n";
     config_parse(&c, bad);

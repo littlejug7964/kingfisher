@@ -28,6 +28,8 @@ Rules for AI agents and people working on Kingfisher, an IRC client in C for the
   - DS: both screens 256x192.
   - 3DS: top 400x240, or 800x240 in wide mode; bottom 320x240. Wide mode is 2D, with pixels half as
     wide. It does not exist on the original 2DS, so 400 pixels must always work.
+  - The 3D interface has 400 pixels, and `gfx_*` draws each thing for both eyes, moved by `gfx_depth()`. Fill the
+    background of an area at depth 0 first, or one eye sees a gap at its edge.
 
 ## Build and test
 

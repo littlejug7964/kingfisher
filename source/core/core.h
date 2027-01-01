@@ -90,6 +90,7 @@ typedef struct
     bool  send_typing;
     bool  scroll_topic;
     bool  wide, sidebar, nicklist;      // 3DS top screen
+    bool  interface_3d;
     bool  check_updates;
     bool  previews;             // 3DS: load pictures by themselves
     char *preview_channels;     // comma separated; NULL: everywhere
