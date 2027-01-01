@@ -886,6 +886,47 @@ static void test_camera(void)
     free(eye[1]);
 }
 
+static void test_bmp(void)
+{
+    // Like a screenshot of Luma3DS: 24 bits, bottom row first, 64 bytes before the dots. The rows are padded to 4 bytes
+    enum { BMP_W = 5, BMP_H = 3, BMP_ROW = 16, BMP_AT = 64 };
+    uint8_t b[BMP_AT + BMP_ROW * BMP_H] = {'B', 'M'}, want[BMP_W * BMP_H * 3];
+    b[10] = BMP_AT; b[14] = 40; b[18] = BMP_W; b[22] = BMP_H; b[26] = 1; b[28] = 24;
+    for (int y = 0; y < BMP_H; y++)
+        for (int x = 0; x < BMP_W; x++)
+        {
+            uint8_t *in = b + BMP_AT + (BMP_H - 1 - y) * BMP_ROW + x * 3, *o = want + (y * BMP_W + x) * 3;
+            o[0] = in[2] = 10 + x * 40, o[1] = in[1] = y * 100, o[2] = in[0] = 200 - x;
+        }
+    int n = 0;
+    bool stop = false;
+    Picture p;
+    uint8_t *png = bmp_to_png(b, sizeof(b), &n);
+    CHECK(bmp_is(b, sizeof(b)) && png && is_png(png, n));
+    CHECK(png && !picture_decode(png, n, 16 << 20, PICTURE_PIXELS, &stop, &p) && p.w == BMP_W && p.h == BMP_H && !memcmp(p.rgb, want, sizeof(want)));
+    if (png) free(p.rgb);
+    free(png);
+    // Top row first
+    uint8_t t[sizeof(b)];
+    memcpy(t, b, sizeof(b));
+    t[22] = (uint8_t)-BMP_H; t[23] = t[24] = t[25] = 0xFF;
+    for (int y = 0; y < BMP_H; y++)
+        memcpy(t + BMP_AT + y * BMP_ROW, b + BMP_AT + (BMP_H - 1 - y) * BMP_ROW, BMP_ROW);
+    png = bmp_to_png(t, sizeof(t), &n);
+    CHECK(png && !picture_decode(png, n, 16 << 20, PICTURE_PIXELS, &stop, &p) && !memcmp(p.rgb, want, sizeof(want)));
+    if (png) free(p.rgb);
+    free(png);
+    // What we do not take: too short for its size, palettes, compression, and sizes that overflow
+    CHECK(!bmp_to_png(b, sizeof(b) - 1, &n) && !bmp_to_png(b, 40, &n));
+    memcpy(t, b, sizeof(b)); t[28] = 8; CHECK(!bmp_to_png(t, sizeof(t), &n));
+    memcpy(t, b, sizeof(b)); t[30] = 1; CHECK(!bmp_to_png(t, sizeof(t), &n));
+    memcpy(t, b, sizeof(b)); t[10] = 200; CHECK(!bmp_to_png(t, sizeof(t), &n));
+    memcpy(t, b, sizeof(b)); t[21] = 0x7F; CHECK(!bmp_to_png(t, sizeof(t), &n));
+    memcpy(t, b, sizeof(b)); t[25] = 0x80; t[22] = 0; CHECK(!bmp_to_png(t, sizeof(t), &n));
+    memcpy(t, b, sizeof(b)); t[18] = 0; CHECK(!bmp_to_png(t, sizeof(t), &n));
+    CHECK(!bmp_is((const uint8_t *)"\x89PNG and more than thirty bytes of it here", 40));
+}
+
 static void test_gif(void)
 {
     int w, h;
@@ -1100,7 +1141,7 @@ int main(void)
     app_init();
     test_parse(); test_util();
     test_links(); test_public(); test_picture_links(); test_config(); test_buffer(); test_bounce(); test_config_options(); test_chanlist(); test_hash_version();
-    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_camera(); test_previews(); test_share();
+    test_http(); test_update(); test_keys(); test_dcc(); test_closed(); test_picture(); test_gif(); test_mpo(); test_camera(); test_bmp(); test_previews(); test_share();
     printf("%d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

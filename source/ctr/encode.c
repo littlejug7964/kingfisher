@@ -212,3 +212,49 @@ uint8_t *photo_make(const uint16_t *left, const uint16_t *right, int w, int h, i
     *size = all.n;
     return all.p;
 }
+
+// ---------------------------------------------------------------- BMP to PNG
+
+#define BMP_SIDE   2048
+#define BMP_PIXELS (1 << 20)            // more takes too long on an old console
+
+bool bmp_is(const uint8_t *d, size_t n) { return n > 30 && d[0] == 'B' && d[1] == 'M'; }
+
+static uint32_t little(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+uint8_t *bmp_to_png(const uint8_t *d, size_t n, int *size)
+{
+    if (!bmp_is(d, n) || n < 54)
+        return NULL;
+    uint32_t start = little(d + 10), head = little(d + 14), bits = d[28] | d[29] << 8, packed = little(d + 30);
+    int32_t w = (int32_t)little(d + 18), h = (int32_t)little(d + 22);
+    bool up = h > 0;                    // the usual way: the bottom row first
+    if (!up && h != INT32_MIN)
+        h = -h;
+    if (head < 40 || (bits != 24 && bits != 32) || packed || w <= 0 || h <= 0 || w > BMP_SIDE || h > BMP_SIDE
+        || w * h > BMP_PIXELS)
+        return NULL;
+    size_t row = ((size_t)w * (bits / 8) + 3) & ~(size_t)3;
+    if (start < 14 + 40 || start > n || (n - start) / row < (size_t)h)
+        return NULL;
+    uint8_t *rgb = malloc((size_t)w * h * 3);
+    if (!rgb)
+        return NULL;
+    for (int y = 0; y < h; y++)
+    {
+        const uint8_t *in = d + start + row * (up ? h - 1 - y : y);
+        uint8_t *to = rgb + (size_t)y * w * 3;
+        for (int x = 0; x < w; x++, in += bits / 8, to += 3)
+            to[0] = in[2], to[1] = in[1], to[2] = in[0];
+    }
+    Out o = {0};
+    bool ok = stbi_write_png_to_func(put, &o, w, h, 3, rgb, w * 3) && !o.failed && o.n > 8;
+    free(rgb);
+    if (!ok)
+    {
+        free(o.p);
+        return NULL;
+    }
+    *size = o.n;
+    return o.p;
+}
