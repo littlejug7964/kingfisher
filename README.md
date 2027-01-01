@@ -132,7 +132,9 @@ photos hold neither the number of your console nor where you are; the name of th
 
 Sharing pictures (3DS): **Menu > Share a picture** goes through the photos on the SD card, newest first. A sends one to
 your server or bouncer and puts the link into the input line. It has to take files: with soju, set `file-upload` and an
-HTTP listener. Anyone with the link can see the picture. A 3D photo is flat for people with other programs. The number
+HTTP listener. Anyone with the link can see the picture. A 3D photo is flat for people with other programs.
+Screenshots from the Rosalina menu of Luma3DS are there too (Up and Down change the folder); they are sent as PNG, which is
+far smaller than their BMP. The number
 of your console, which the camera hides in each photo, is blanked before sending; the rest, such as the date, stays.
 
 Previews (3DS): **Menu > Picture previews** shows small ones right in the conversation. It is off at first, because

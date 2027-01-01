@@ -2,6 +2,7 @@
 #include "load.h"
 #include "ctr.h"
 #include "decode.h"
+#include "encode.h"
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,7 @@ static int file_len, file_room;
 static Thread worker;
 static const LoadJob *working;          // what the worker does; may be for nobody by now
 static u8 *work_file;
+static bool work_card;                  // it is from the SD card
 static int work_len;
 static size_t work_memory;
 static volatile bool stop, done;
@@ -55,7 +57,8 @@ static void failed(const char *why)
 static bool take(const char *data, int n)
 {
     const char *why = NULL;
-    if (!file_len && n >= 12 && (why = picture_check((const u8 *)data, n)))
+    // From the card a BMP is fine: it becomes a PNG
+    if (!file_len && n >= 12 && !(card && bmp_is((const u8 *)data, n)) && (why = picture_check((const u8 *)data, n)))
     {
         str_copy(load.error, sizeof(load.error), why);
         return false;
@@ -82,6 +85,20 @@ static bool take(const char *data, int n)
 static void work(void *arg)
 {
     (void)arg;
+    if (work_card && bmp_is(work_file, work_len))
+    {
+        int n;
+        u8 *png = bmp_to_png(work_file, work_len, &n);
+        if (!png)
+        {
+            result = "This BMP is of an unusual kind, or too large";
+            done = true;
+            return;
+        }
+        free(work_file);
+        work_file = png;
+        work_len = n;
+    }
     result = working->work(work_file, work_len, work_memory, &stop);
     done = true;
 }
@@ -124,6 +141,7 @@ static void start(void)
     work_file = file;
     work_len = file_len;
     file = NULL;
+    work_card = card != NULL;
     clear();
     working = load.job;
     stop = done = false;

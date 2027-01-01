@@ -10,10 +10,11 @@
 
 static char **names;
 static int count, room;
+static int starts[4], folders;         // where each folder with pictures begins
 
 static void add(const char *dir, const char *name)
 {
-    static const char *const ends[] = {".jpg", ".jpeg", ".mpo", ".png", ".gif"};
+    static const char *const ends[] = {".jpg", ".jpeg", ".mpo", ".png", ".gif", ".bmp"};
     const char *dot = strrchr(name, '.');
     bool ok = false;
     for (size_t i = 0; dot && *name != '.' && i < sizeof(ends) / sizeof(*ends); i++)
@@ -80,12 +81,34 @@ int gallery_open(void)
         else
             names[photos++] = names[i];
     count = photos;
-    scan("sdmc:/3ds/kingfisher/pictures", false);
-    qsort(names + photos, count - photos, sizeof(*names), newest);
+    folders = 0;
+    if (count)
+        starts[folders++] = 0;
+    // Ours have the date in their names, and so have the screenshots of Luma3DS
+    static const char *const more[] = {"sdmc:/3ds/kingfisher/pictures", "sdmc:/luma/screenshots"};
+    for (int i = 0; i < 2; i++)
+    {
+        int from = count;
+        scan(more[i], false);
+        qsort(names + from, count - from, sizeof(*names), newest);
+        if (count > from)
+            starts[folders++] = from;
+    }
     return count;
 }
 
 const char *gallery_name(int i) { return names[i]; }
+
+int gallery_folders(void) { return folders; }
+
+// The first picture of the folder after (1) or before (-1) the one with this picture
+int gallery_folder(int at, int go)
+{
+    int f = folders - 1;
+    while (f > 0 && starts[f] > at)
+        f--;
+    return starts[(f + go + folders) % folders];
+}
 
 void gallery_close(void)
 {

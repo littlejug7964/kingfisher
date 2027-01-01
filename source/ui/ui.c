@@ -665,8 +665,9 @@ static void picture_say(const char *what)
     {
         // Without "sdmc:/"
         const char *host = share_host(app.active ? app.active->srv : NULL), *h = host ? strstr(host, "://") + 3 : "";
-        snprintf(dlg_text, sizeof(dlg_text), "%s\n%s\n\nPicture %d of %d\nLeft / Right: other pictures\nL / R: 10 further\n\n%.*s%.*s",
-                 pic_url + 6, what, gal_at + 1, gal_n, sending ? 0 : 99, send_note[0] ? send_note : "A: send to ",
+        snprintf(dlg_text, sizeof(dlg_text), "%s\n%s%s\n\nPicture %d of %d\nLeft / Right: other pictures\nL / R: 10 further%s\n\n%.*s%.*s",
+                 pic_url + 6, what, str_ieqn(pic_url + strlen(pic_url) - 4, ".bmp", 4) ? ", sent as PNG" : "", gal_at + 1, gal_n,
+                 gallery_folders() > 1 ? "\nUp / Down: other folders" : "", sending ? 0 : 99, send_note[0] ? send_note : "A: send to ",
                  sending || send_note[0] ? 0 : (int)strcspn(h, "/"), h);
         utf8_sanitize(dlg_text);
         dirty_bot = true;
@@ -788,8 +789,9 @@ static void share_go(void)
         return;
     // A 3D photo starts like any JPEG. Under that name everyone can see it, and we still find the second half
     char t[100];
-    bool jpg = file[0] == 0xFF;
-    snprintf(t, sizeof(t), "%.*s%s", (int)(dot - name) < 90 ? (int)(dot - name) : 90, name, jpg ? ".jpg" : dot);
+    // And a BMP was made a PNG
+    bool jpg = file[0] == 0xFF, png = file[0] == 0x89;
+    snprintf(t, sizeof(t), "%.*s%s", (int)(dot - name) < 90 ? (int)(dot - name) : 90, name, jpg ? ".jpg" : png ? ".png" : dot);
     sending = share_send(app.active ? app.active->srv : NULL, t, jpg ? "image/jpeg" : file[0] == 'G' ? "image/gif" : "image/png", file, n);
     str_copy(send_note, sizeof(send_note), sending ? "" : "It could not be sent");
 }
@@ -922,6 +924,7 @@ static void picture_buttons(u32 down, u32 rep, u32 held)
         int go = !!(rep & KEY_RIGHT) - !!(rep & KEY_LEFT) + 10 * (!!(rep & KEY_R) - !!(rep & KEY_L));
         if ((down & KEY_B) && sending) share_stop();
         else if (down & KEY_B) picture_leave();
+        else if ((down & (KEY_UP | KEY_DOWN)) && !sending) share_show(gallery_folder(gal_at, down & KEY_DOWN ? 1 : -1));
         else if (go && !sending) share_show(abs(go) > 1 && (gal_at + go < 0 || gal_at + go >= gal_n) ? (go < 0 ? 0 : gal_n - 1) : gal_at + go);
         else if (down & KEY_A) share_go();
         return;

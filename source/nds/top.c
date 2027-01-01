@@ -76,6 +76,8 @@ void picture_save(const char *url) { (void)url; }
 const u8 *picture_file(int *size) { *size = 0; return NULL; }
 int gallery_open(void) { return 0; }
 const char *gallery_name(int i) { (void)i; return ""; }
+int gallery_folders(void) { return 0; }
+int gallery_folder(int at, int go) { (void)go; return at; }
 void gallery_close(void) {}
 bool picture_move(int dx, int dy) { (void)dx; (void)dy; return false; }
 bool picture_zoom(int dir) { (void)dir; return false; }

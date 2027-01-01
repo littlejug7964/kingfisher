@@ -166,7 +166,9 @@ bool picture_behind(void);              // another colour behind a transparent o
 void picture_save(const char *url);     // to the SD card, once. The address only gives the name
 const u8 *picture_file(int *size);      // to share it: without the number of the console. NULL: none is shown
 int  gallery_open(void);                // looks for pictures on the SD card, returns how many
-const char *gallery_name(int i);        // with its folder, newest first
+const char *gallery_name(int i);
+int  gallery_folders(void);
+int  gallery_folder(int at, int go);     // where the next (1) or previous (-1) folder starts        // with its folder, newest first
 void gallery_close(void);
 
 // ---------------------------------------------------------------- taking photos (3DS: camera.c)
