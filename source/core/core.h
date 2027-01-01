@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 #define APP_NAME    "Kingfisher"
-#define APP_VERSION "0.7.0"
+#define APP_VERSION "0.8.0"
 
 // ---------------------------------------------------------------- utilities
 
